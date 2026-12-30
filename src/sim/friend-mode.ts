@@ -1,3 +1,8 @@
+import { FRIEND_MODE, TICK_MS } from './config';
+import type { GameModeDriver, ModeCapabilities, ModeHost } from './game-mode';
+import type { Gary } from './gary';
+import { LINES } from './lines';
+import type { PowerKind } from './powers';
 import { resolveAuditorGoalX, type ShiftLength } from './auditor-shift';
 import type { PlayerSlot } from './coop';
 import type { LevelDef } from './level';
@@ -175,4 +180,201 @@ export function createFriendModeRuntime(
     stats: createFriendStats(),
     bestX: level.start.x,
   };
+}
+
+export class FriendModeDriver implements GameModeDriver {
+  readonly id = 'friend';
+  readonly friendMode: FriendModeConfig;
+  readonly friend: FriendModeRuntime;
+  private readonly control: NonNullable<Parameters<Gary['update']>[3]>;
+  private controlActive = false;
+  private lastFriendInterceptAt = -1e9;
+
+  constructor(
+    private readonly host: ModeHost,
+    config: FriendModeConfig,
+    private readonly level: LevelDef,
+    readonly capabilities: Readonly<ModeCapabilities>,
+  ) {
+    this.friendMode = { ...config };
+    this.friend = createFriendModeRuntime(config, level);
+    this.control = { input: this.friend.input, actor: config.garyActor, stats: this.friend.stats };
+  }
+
+  get goalX(): number { return this.friend.goalX; }
+  get isQuickShiftGoal(): boolean { return this.goalX < this.level.summitX; }
+  get roundEnded(): boolean { return this.friend.roundEnded; }
+  get endedAt(): number | null { return this.friend.roundEndedAt; }
+  get guardianActor(): PlayerSlot { return this.friendMode.guardianActor; }
+
+  onStartAt(x: number): void {
+    this.host.sim.garyForSlot(1).clearRespawnPause();
+    this.friend.bestX = Math.max(this.friend.bestX, x);
+    this.friend.stallWatermarkX = x;
+    this.friend.stallMs = 0;
+  }
+
+  /** Update Playable Gary's sabotage input for Keep Your Friend Alive (pure data; edge triggers latch until ticked). */
+  setFriendInput(input: Partial<FriendInputState>): void {
+    const f = this.friend;
+    if (input.moveX !== undefined) f.input.moveX = input.moveX;
+    if (input.jumpPressed) f.input.jumpPressed = true;
+    if (input.divePressed) f.input.divePressed = true;
+  }
+
+  /** Reset Playable Gary's held & edge inputs cleanly (e.g., on pause, blur, or mode exit). */
+  clearFriendInput(): void {
+    const f = this.friend;
+    f.input.moveX = 0;
+    f.input.jumpPressed = false;
+    f.input.divePressed = false;
+  }
+
+  /** Snapshot the current Keep Your Friend Alive round outcome for Shift Change and match scoring. */
+  friendRoundResult(): FriendRoundResult {
+    const sim = this.host.sim;
+    const f = this.friend;
+    const span = Math.max(1, f.goalX - sim.level.start.x);
+    const progress = sim.won
+      ? 1
+      : Math.max(0, Math.min(1, (f.bestX - sim.level.start.x) / span));
+    return {
+      round: f.config.round,
+      guardianActor: f.config.guardianActor,
+      garyActor: f.config.garyActor,
+      deaths: sim.deaths,
+      timeMs: Math.round(sim.runTimeMs),
+      shrines: sim.shrines.length,
+      progress,
+      reachedGoal: sim.won,
+      mercyEnded: f.mercyEnded,
+      earlyCutoff: f.earlyCutoff,
+      garyStats: { ...f.stats },
+    };
+  }
+
+  onPowerContact(slot: PlayerSlot, now: number, target: Gary, kind?: PowerKind): void {
+    const sim = this.host.sim;
+    if (!this.friend.roundEnded && !sim.won && slot === this.friend.config.guardianActor && kind !== 'boulder') {
+      const g = target;
+      const isDiving = now < g.diveUntil || g.diving;
+      let hazardNear = g.drown > 0.1 || g.quicksandSink > 0.1 || g.solarHeat > 0.15;
+      if (!isDiving && !hazardNear) {
+        for (const h of sim.hazards) {
+          if (h.removed) continue;
+          const lp = h.lurePoint();
+          const dist = Math.hypot(lp.x - g.x, lp.y - g.y);
+          if (h.threatens) {
+            if (dist <= 180 && h.threatens(g)) {
+              hazardNear = true;
+              break;
+            }
+          } else if (
+            dist <= 120 &&
+            (h.kind === 'pond' ||
+              h.kind === 'chasm' ||
+              h.kind === 'lava' ||
+              h.kind === 'quicksand' ||
+              h.kind === 'sunFlare' ||
+              h.kind === 'solarPrism')
+          ) {
+            hazardNear = true;
+            break;
+          }
+        }
+      }
+      if (isDiving || hazardNear) {
+        if (this.host.peril.since === null) this.host.peril.since = now;
+        this.host.peril.last = now;
+        this.host.peril.helped = true;
+        this.host.peril.helper = kind ?? this.host.lastPowerKind;
+        this.host.peril.helperActor = slot;
+        if (now - this.lastFriendInterceptAt >= FRIEND_MODE.interceptCooldownMs) {
+          this.lastFriendInterceptAt = now;
+          const refund = sim.powers.refund(FRIEND_MODE.interceptRefund, slot);
+          sim.events.push({ type: 'friendIntercept', x: g.x, y: g.y, refund, actor: slot });
+          sim.message(refund > 0 ? `INTERCEPTED! +${refund} Faith` : 'INTERCEPTED!', 2000);
+        }
+      }
+    }
+  }
+
+  onPreGaryUpdate(): void {
+    this.controlActive = !this.roundEnded && !this.host.sim.won;
+    this.control.input = this.friend.input;
+    this.control.actor = this.friend.config.garyActor;
+    this.control.stats = this.friend.stats;
+  }
+
+  getGaryControl(racer: Gary): Parameters<Gary['update']>[3] {
+    return this.controlActive && racer === this.host.sim.garyForSlot(1) ? this.control : undefined;
+  }
+
+  onPostGaryUpdate(): void {
+    // Ensure edge-triggered buttons never linger across dead/trapped ticks.
+    this.friend.input.jumpPressed = false;
+    this.friend.input.divePressed = false;
+  }
+
+  onDeathRecorded(): void {
+    if (this.roundEnded) return;
+    const sim = this.host.sim;
+    const f = this.friend;
+    const earlyCutoff =
+      f.config.round === 2 &&
+      Boolean(f.config.round1Clean) &&
+      f.config.targetDeaths !== undefined &&
+      sim.deaths > f.config.targetDeaths;
+    const mercy = sim.deaths >= FRIEND_MODE.mercyDeathCap;
+    if (earlyCutoff || mercy) {
+      f.roundEnded = true;
+      f.mercyEnded = mercy;
+      f.earlyCutoff = earlyCutoff;
+      f.roundEndReason = earlyCutoff ? 'cutoff' : 'mercy';
+      f.roundEndedAt = sim.now;
+      this.host.stopRespawning();
+      sim.events.push({ type: 'friendRoundEnd', round: f.config.round, reason: f.roundEndReason });
+    }
+  }
+
+  onTick(now: number): void {
+    const sim = this.host.sim;
+    if (this.roundEnded || sim.won) return;
+    const g = sim.garyForSlot(1);
+    const f = this.friend;
+    if (g.alive) {
+      if (g.x > f.bestX) f.bestX = g.x;
+      if (g.x > f.stallWatermarkX + FRIEND_MODE.sunPullAdvancePx) {
+        f.stallWatermarkX = g.x;
+        f.stallMs = 0;
+      } else if (now >= g.sunPullUntil && g.state !== 'pray' && g.trap === null) {
+        f.stallMs += f.input.moveX === -1 ? TICK_MS * FRIEND_MODE.sunPullReverseRate : TICK_MS;
+        if (f.stallMs >= FRIEND_MODE.sunPullDelayMs) {
+          f.stallMs = 0;
+          f.stallWatermarkX = g.x;
+          g.sunPullUntil = now + FRIEND_MODE.sunPullDurationMs;
+          f.stats.sunPulls++;
+          g.say(g.line(LINES.sunPull), 1500, 'lure');
+          sim.emit({ type: 'sunPull', x: g.x, y: g.y, actor: f.config.garyActor });
+        }
+      }
+    }
+  }
+
+  onRespawn(): void {
+    this.friend.stallWatermarkX = this.host.sim.checkpoint.x;
+    this.friend.stallMs = 0;
+    this.friend.input.jumpPressed = false;
+    this.friend.input.divePressed = false;
+  }
+
+  onWinRecorded(now: number): void {
+    if (this.roundEnded) return;
+    const sim = this.host.sim;
+    this.friend.roundEnded = true;
+    this.friend.roundEndReason = 'goal';
+    this.friend.roundEndedAt = now;
+    this.friend.bestX = Math.max(this.friend.bestX, this.friend.goalX);
+    sim.events.push({ type: 'friendRoundEnd', round: this.friend.config.round, reason: 'goal' });
+  }
 }

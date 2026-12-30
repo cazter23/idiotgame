@@ -3,6 +3,7 @@ import { BLUNDER as B, CAT, GARY, POWERS, SYNERGY, TICK_MS } from './config';
 import { Bear, Beehive, FallingTree, Goat, RollingBoulder, StormCloud } from './hazards';
 import { blunder } from './levels/mt-blunder';
 import { CAUSES } from './lines';
+import type { Gary } from './gary';
 import type { Sim, SimEvent } from './sim';
 
 export type BlunderDebrisKind =
@@ -395,6 +396,17 @@ export class BlunderRun {
       return flumeTroughY(x);
     }
     return null;
+  }
+
+  /** Let Gary phase up through the Cedar Log Flume decks from the creek bed below, but not down through them. */
+  shouldPhaseOneWay(g: Gary): boolean {
+    const flumeY = this.flumeSurfaceYAt(g.x);
+    return (
+      flumeY !== null &&
+      g.previousFeetY > flumeY + 10 &&
+      g.feetY > flumeY + 10 &&
+      g.y - GARY.radius < flumeY + 26
+    );
   }
 
   /** True when either Gary is over a wide abyssal crossing (triggers wider diorama camera pullback). */

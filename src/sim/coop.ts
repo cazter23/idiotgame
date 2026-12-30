@@ -1,3 +1,6 @@
+import { COOP } from './config';
+import type { Gary } from './gary';
+import type { GameModeDriver, ModeCapabilities, ModeHost } from './game-mode';
 import type { PowerKind } from './powers';
 
 /** Local two-player slot identifier. P1 is Gold, P2 is Sky-Blue. */
@@ -82,4 +85,46 @@ export function computeCoopHrSuperlatives(stats: CoopStats): CoopHrSuperlatives 
 
   if (!employee && !liability) return { employee: null, liability: null, mutuallyIncompetent: true };
   return { employee, liability, mutuallyIncompetent: false };
+}
+
+export class CoopModeDriver implements GameModeDriver {
+  readonly id = 'coop';
+  readonly coopStats = createCoopStats();
+  private readonly powerContacts: Record<PlayerSlot, number> = { 1: -1e9, 2: -1e9 };
+
+  constructor(
+    private readonly host: ModeHost,
+    readonly coop: CoopConfig,
+    readonly capabilities: Readonly<ModeCapabilities>,
+  ) {}
+
+  get faithRegenScale(): number {
+    return this.coop.ruleset === 'shared' ? COOP.sharedRegenScale : 1;
+  }
+
+  onPowerUsed(_kind: PowerKind, actor: PlayerSlot): void { this.coopStats[actor].casts++; }
+  onFaithSpent(cost: number, actor: PlayerSlot): void { this.coopStats[actor].faithSpent += cost; }
+  onPowerContact(actor: PlayerSlot, now: number): void { this.powerContacts[actor] = now; }
+  onClutchSave(actor: PlayerSlot | undefined): void { this.coopStats[actor ?? 1].saves++; }
+  onShrineBuilt(actor: PlayerSlot): void { this.coopStats[actor].saves++; }
+
+  onGaryDeath(target: Gary, cause: string): { finalCause?: string } {
+    if (!cause.endsWith('(That was you.)')) return {};
+    const now = this.host.sim.now;
+    const p1Recent = now - this.powerContacts[1] < COOP.blameWindowMs;
+    const p2Recent = now - this.powerContacts[2] < COOP.blameWindowMs;
+    if (p1Recent && p2Recent) {
+      this.coopStats[1].jointKills++;
+      this.coopStats[2].jointKills++;
+      return { finalCause: cause.replace(/\(That was you\.\)$/, '(Joint liability.)') };
+    }
+    const slot = p1Recent ? 1 : p2Recent ? 2 : target.lastGodTouchActor ?? 1;
+    this.coopStats[slot].kills++;
+    return { finalCause: cause.replace(/\(That was you\.\)$/, `(That was P${slot}.)`) };
+  }
+
+  onRespawn(): void {
+    this.powerContacts[1] = -1e9;
+    this.powerContacts[2] = -1e9;
+  }
 }

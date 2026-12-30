@@ -7,9 +7,16 @@ export {
   CUSTOM_SKY_FX, CUSTOM_SUMMIT_CROWNS, CUSTOM_SUMMIT_SPECTACLES, CUSTOM_TERRAIN_STYLES,
   CUSTOM_THEMES, CUSTOM_WEATHERS, hexColorToInt, intToHexColor, normalizeHexColor,
   sanitizeCustomColors, CUSTOM_LEVEL_VERSION, CUSTOM_LEVEL_V2, CUSTOM_LIMITS, CUSTOM_PROP_KINDS,
-  CUSTOM_ITEM_BOUNDS, CUSTOM_V2_ITEM_KINDS, TRIGGERABLE_ITEM_KINDS, hasV2Features,
-  GROUND_Y_OFFSET_KINDS, GROUND_Y_OFFSET_KIND_SET, getTriggerPadTargets,
+  CUSTOM_ITEM_BOUNDS, getTriggerPadTargets,
 } from './custom-level/schema';
+export {
+  ALL_CUSTOM_ITEM_KINDS, CUSTOM_ITEM_REGISTRY, CUSTOM_V2_ITEM_KINDS, CUTOUT_ITEM_KINDS,
+  GROUND_ANCHORED_ITEM_KINDS, GROUND_Y_OFFSET_ITEM_KINDS, GROUND_Y_OFFSET_ITEM_KIND_SET,
+  GROUND_Y_OFFSET_KINDS, GROUND_Y_OFFSET_KIND_SET, NON_HAZARD_ITEM_KINDS,
+  PHASE_STAGGER_ITEM_KINDS, TRIGGERABLE_ITEM_KINDS, TRIGGERABLE_ITEM_KIND_SET, V2_ITEM_KIND_SET,
+  getItemDescriptor, getRegisteredItemSpan, getValidationItemSpan, hasV2Features, isCutout, itemSpan,
+} from './custom-registry';
+export type { CustomItemDescriptor } from './custom-registry';
 export type {
   CustomBackdropKind, CustomCampKind, CustomColorKey, CustomColorPalette, CustomFoliageStyle,
   CustomLookDef, CustomMusicTrack, CustomSkyFx, CustomSummitCrownKind, CustomSummitSpectacleKind,

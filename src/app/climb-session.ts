@@ -17,18 +17,8 @@ import type { CustomLevelDoc } from '../sim/custom-level';
 import { LEVELS, resolveLevelId, type GameMode, type LevelDef } from '../sim/level';
 import { ALL_POWERS, resolveAllowedLoadout, type PowerKind } from '../sim/powers';
 import { countActiveModifiers } from '../sim/modifiers';
-import type { CoopConfig } from '../sim/coop';
-import {
-  swapAuditorShiftForRound2,
-  type AuditorRoundResult,
-  type AuditorShiftConfig,
-} from '../sim/auditor-shift';
-import {
-  swapFriendModeForRound2,
-  type FriendModeConfig,
-  type FriendRoundResult,
-} from '../sim/friend-mode';
-import type { DoubleBookingConfig } from '../sim/double-booking';
+import type { AuditorRoundResult } from '../sim/auditor-shift';
+import type { FriendRoundResult } from '../sim/friend-mode';
 import type { CoopLaunchSetup } from '../ui/coop-input';
 import { Sim, type Modifiers, type SimEvent } from '../sim/sim';
 import { isStoryCaseId } from '../sim/story-state';
@@ -37,12 +27,21 @@ import type { TimeScale } from '../ui/debug-tools';
 import type { Input } from '../ui/input';
 import { isTypingTarget } from '../ui/menu-nav';
 import { buildCeremonyPayload, type CeremonyPreviewPreset } from '../ui/promotion-payload';
+import { getModeUiPolicy } from '../ui/mode-ui-policy';
 import { RequisitionModal } from '../ui/requisition';
 import { courseRevision, performanceReview } from '../ui/run-records';
 import { loadSprintGhost } from '../ui/sprint-ghost';
 import { pickUnseenEquipmentHint } from '../ui/tutorial-state';
 import { effectiveClimbSpeed } from '../ui/settings';
 import { castPowersFromEvents } from '../ui/unlock-indicators';
+import {
+  MatchController,
+  isCareerProgressionAllowed,
+  isSoloRecordAllowed,
+  isStoryCinematicAllowed,
+  shouldUseFastSummary,
+  summaryPhotoSlot,
+} from './mode-policy';
 import type {
   ClimbSessionDeps,
   ClimbSessionRuntime,
@@ -96,18 +95,15 @@ export class ClimbSession {
   climbStart: number | undefined;
   mode: GameMode;
   modifiers: Modifiers;
-  coop: CoopConfig | undefined;
-  auditorShift: AuditorShiftConfig | undefined;
-  auditorRound1Config: AuditorShiftConfig | undefined;
-  auditorRound1Result: AuditorRoundResult | null = null;
-  auditorRound2Result: AuditorRoundResult | null = null;
-  auditorRoundEndAt: number | null = null;
-  friendMode: FriendModeConfig | undefined;
-  friendRound1Config: FriendModeConfig | undefined;
-  friendRound1Result: FriendRoundResult | null = null;
-  friendRound2Result: FriendRoundResult | null = null;
-  friendRoundEndAt: number | null = null;
-  doubleBooking: DoubleBookingConfig | undefined;
+  private readonly match = new MatchController();
+  get auditorShift() { return this.match.toSimOptions().auditorShift; }
+  get friendMode() { return this.match.toSimOptions().friendMode; }
+  get auditorRound1Result() { return this.match.auditorResult(1); }
+  set auditorRound1Result(value: AuditorRoundResult | null) { this.match.setRound1Result('auditor', value); }
+  get auditorRound2Result() { return this.match.auditorResult(2); }
+  get friendRound1Result() { return this.match.friendResult(1); }
+  set friendRound1Result(value: FriendRoundResult | null) { this.match.setRound1Result('friend', value); }
+  get friendRound2Result() { return this.match.friendResult(2); }
   loadout: readonly PowerKind[] | undefined;
   recordEligible: boolean;
   careerEligible: boolean;
@@ -144,7 +140,6 @@ export class ClimbSession {
     this.climbStart = deps.startX;
     this.mode = deps.initialMode;
     this.modifiers = deps.initialModifiers;
-    this.coop = undefined;
     this.loadout = deps.initialLoadout;
     this.recordEligible =
       deps.canRecordClean && !deps.editor.customLevelDef && !deps.editorRequested;
@@ -278,12 +273,17 @@ export class ClimbSession {
     playEndingCutsceneFor(this.storyHost(), opts);
   }
 
+  private get allowsRequisition(): boolean {
+    return getModeUiPolicy(this.sim.modeId ?? this.sim.mode).pauseCapabilities(this.sim).allowRequisition ?? true;
+  }
+
   openRequisitionDesk(): void {
     const rt = this.runtime;
     const desk = this.sim.audacity?.deskInRange;
     if (
       !rt ||
       !desk ||
+      !this.allowsRequisition ||
       rt.pause.paused ||
       rt.pause.onTitleScreen ||
       rt.pause.isLoading ||
@@ -319,15 +319,12 @@ export class ClimbSession {
       seed: customLevelDef ? (activeCustomDoc?.seed ?? requestedSeed) : requestedSeed,
       modifiers: customLevelDef ? customModifiers : this.modifiers,
       mode: customLevelDef ? 'casual' : this.mode,
-      coop: customLevelDef ? undefined : this.coop,
-      auditorShift: customLevelDef ? undefined : this.auditorShift,
-      friendMode: customLevelDef ? undefined : this.friendMode,
-      doubleBooking: customLevelDef ? undefined : this.doubleBooking,
+      ...(!customLevelDef && this.match.toSimOptions()),
       loadout: customLevelDef ? resolveAllowedLoadout(requestedCustomLoadout, allowedPool) : this.loadout,
       requisitionPool:
         allowedPool && allowedPool.length > 0 ? [...allowedPool] : this.requisitionPoolForCareer(),
     });
-    if (!customLevelDef && !this.coop && !this.auditorShift && !this.friendMode && !this.doubleBooking && this.mode === 'casual' && isStoryCaseId(next.level.id)) {
+    if (isCareerProgressionAllowed(next, { isCustom: Boolean(customLevelDef) }) && next.mode === 'casual' && isStoryCaseId(next.level.id)) {
       const cleared = career.value.campaignClears;
       next.gary.awareness =
         cleared.includes('mt-audacity') ? 6
@@ -346,8 +343,7 @@ export class ClimbSession {
   /** Reset summit/finale/hitstop/slow-mo timing flags shared across climb & editor transitions. */
   private clearTimingFlags(): void {
     this.summitAt = null;
-    this.auditorRoundEndAt = null;
-    this.friendRoundEndAt = null;
+    this.match.clearRoundEnd();
     this.skipSummitSummary = false;
     this.skipped3DFinale = false;
     this.liveTail = false;
@@ -417,8 +413,7 @@ export class ClimbSession {
     rt.input.paused = rt.pause.paused;
     this.levelId = resolveLevelId(nextId);
     this.climbStart = undefined;
-    this.coop = undefined;
-    this.clearAuditorMatch();
+    this.match.clear();
     rt.pause.clearCoopInput?.();
     this.loadout = rt.pause.getLoadout(this.levelId);
     this.recordEligible = this.freshEligible();
@@ -427,75 +422,28 @@ export class ClimbSession {
     this.resetClimbState({ syncSkin: true });
   }
 
-  /** Reset all local PvP match state (called when leaving Local MP or starting another mode). */
-  private clearAuditorMatch(): void {
-    this.auditorShift = undefined;
-    this.auditorRound1Config = undefined;
-    this.auditorRound1Result = null;
-    this.auditorRound2Result = null;
-    this.auditorRoundEndAt = null;
-    this.friendMode = undefined;
-    this.friendRound1Config = undefined;
-    this.friendRound1Result = null;
-    this.friendRound2Result = null;
-    this.friendRoundEndAt = null;
-    this.doubleBooking = undefined;
-  }
+  /** Advance from Shift Change directly into Round 2 without an asset reload. */
+  startAuditorRound2(): void { this.startRound2(); }
 
-  /** Advance from Round 1 Shift Change handoff directly into Round 2 with swapped roles (no asset reload). */
-  startAuditorRound2(): void {
-    if (this.friendRound1Config && this.friendRound1Result) {
-      this.startFriendRound2();
-      return;
-    }
+  startFriendRound2(): void { this.startRound2('friend'); }
+
+  private startRound2(mode?: 'friend'): void {
+    if ((mode && !this.friendRound1Result) || !this.match.hasPendingRound2()) return;
     const rt = this.requireRuntime();
-    if (!this.auditorRound1Config || !this.auditorRound1Result) return;
     this.deps.restartWipe.cancel();
     this.deps.audio.menu.play('start');
-    this.auditorShift = swapAuditorShiftForRound2(this.auditorRound1Config, this.auditorRound1Result);
-    this.auditorRound2Result = null;
-    this.auditorRoundEndAt = null;
+    this.match.advanceToRound2();
     this.recordEligible = false;
     this.careerEligible = false;
     this.resetClimbState({ syncSkin: true, keepTutorialDismissed: true });
     rt.pause.resume(true);
     rt.input.paused = rt.pause.paused;
-  }
-
-  /** Advance from Round 1 Shift Change handoff into Round 2 of Keep Your Friend Alive (no asset reload). */
-  startFriendRound2(): void {
-    const rt = this.requireRuntime();
-    if (!this.friendRound1Config || !this.friendRound1Result) return;
-    this.deps.restartWipe.cancel();
-    this.deps.audio.menu.play('start');
-    this.friendMode = swapFriendModeForRound2(this.friendRound1Config, this.friendRound1Result);
-    this.friendRound2Result = null;
-    this.friendRoundEndAt = null;
-    this.recordEligible = false;
-    this.careerEligible = false;
-    this.resetClimbState({ syncSkin: true, keepTutorialDismissed: true });
-    rt.pause.resume(true);
-    rt.input.paused = rt.pause.paused;
-  }
-
-  /** Reset active 2-round PvP matches back to Round 1 so mid-Round-2 restarts can't retry only Round 2. */
-  private resetTwoRoundMatchToRound1(): void {
-    if (this.auditorRound1Config) {
-      this.auditorShift = { ...this.auditorRound1Config, round: 1 };
-      this.auditorRound1Result = null;
-      this.auditorRound2Result = null;
-    }
-    if (this.friendRound1Config) {
-      this.friendMode = { ...this.friendRound1Config, round: 1 };
-      this.friendRound1Result = null;
-      this.friendRound2Result = null;
-    }
   }
 
   restart(): void {
     const rt = this.requireRuntime();
     this.deps.restartWipe.cancel();
-    this.resetTwoRoundMatchToRound1();
+    this.match.resetToRound1();
     this.resetClimbState({ syncSkin: true, keepTutorialDismissed: true });
     rt.pause.resume();
     rt.input.paused = rt.pause.paused;
@@ -517,7 +465,7 @@ export class ClimbSession {
         return;
       }
       opts?.beforeReset?.();
-      this.resetTwoRoundMatchToRound1();
+      this.match.resetToRound1();
       this.deps.editor.recordCommunityAttemptIfActive();
       this.resetClimbState({
         syncSkin: true,
@@ -533,12 +481,15 @@ export class ClimbSession {
   onSwitchOfficial(): void {
     this.mode = 'sprint';
     this.modifiers = { ironGary: true };
-    this.coop = undefined;
-    this.clearAuditorMatch();
+    this.match.clear();
     this.runtime?.pause.clearCoopInput?.();
     this.recordEligible = this.freshEligible();
     this.careerEligible = this.recordEligible;
     this.triggerRestart({ cue: 'start' });
+  }
+
+  clearMatch(): void {
+    this.match.clear();
   }
 
   setDebugRun(nextLevelId: string, nextMode: GameMode, official: boolean): void {
@@ -548,8 +499,7 @@ export class ClimbSession {
   /** Start a decoded community course climb via the canonical climb reset path. */
   startCommunityClimb(opts: { doc: CustomLevelDoc; levelDef: LevelDef }): void {
     this.climbStart = undefined;
-    this.coop = undefined;
-    this.clearAuditorMatch();
+    this.match.clear();
     this.runtime?.pause.clearCoopInput?.();
     this.mode = 'casual';
     this.modifiers = opts.doc.rules?.ironGary ? { ironGary: true } : {};
@@ -588,38 +538,26 @@ export class ClimbSession {
     this.climbStart = undefined;
     this.modifiers = coopSetup ? {} : selected;
     this.mode = coopSetup ? 'casual' : selectedMode ?? 'casual';
-    this.coop = coopSetup?.auditorShift || coopSetup?.friendMode || coopSetup?.doubleBooking ? undefined : coopSetup?.coop;
-    this.clearAuditorMatch();
-    if (coopSetup?.auditorShift) {
-      this.auditorShift = { ...coopSetup.auditorShift, round: 1 };
-      this.auditorRound1Config = { ...this.auditorShift };
-    } else if (coopSetup?.friendMode) {
-      this.friendMode = { ...coopSetup.friendMode, round: 1 };
-      this.friendRound1Config = { ...this.friendMode };
-    } else if (coopSetup?.doubleBooking) {
-      this.doubleBooking = { ...coopSetup.doubleBooking };
-    }
+    this.match.configureFromLaunch(coopSetup);
     this.loadout = selectedLoadout
       ? coopSetup
         ? [...selectedLoadout]
         : this.deps.career.sanitizeLoadout(selectedLoadout, this.levelId)
       : rt.pause.getLoadout(this.levelId);
-    const isLocalMp = Boolean(this.coop || this.auditorShift || this.friendMode || this.doubleBooking);
-    if (!isLocalMp) rt.pause.clearCoopInput?.();
-    this.recordEligible = isLocalMp ? false : this.freshEligible();
-    this.careerEligible = this.recordEligible;
+    const modeCapabilities = this.match.capabilities(this.mode);
+    if (!modeCapabilities.isLocalMp) rt.pause.clearCoopInput?.();
+    this.setLaunchEligibility(modeCapabilities);
     this.resetClimbState({ syncSkin: true, mountRenderer: false, syncUi: false });
     onProgress(10, 0);
     await rt.renderer.prepareSim(this.sim, onProgress, isCancelled);
     if (isCancelled?.()) {
-      if (isLocalMp) {
-        this.coop = undefined;
-        this.clearAuditorMatch();
-        rt.pause.clearCoopInput?.();
+      if (coopSetup || modeCapabilities.isLocalMp) {
+        this.match.clear();
+        if (modeCapabilities.isLocalMp) rt.pause.clearCoopInput?.();
       }
       return;
     }
-    const film = isLocalMp ? undefined : this.chapter();
+    const film = this.chapter();
     const willPlayOpening = Boolean(
       film && rt.storyDirector.checkEligibility(film.intro, { isCasualCampaign: true, isEligible: true }).play,
     );
@@ -652,6 +590,12 @@ export class ClimbSession {
     this.syncUiForSim(false);
   }
 
+  private setLaunchEligibility(modeCapabilities: Sim['modeCapabilities']): void {
+    const clean = this.freshEligible();
+    this.recordEligible = clean && isSoloRecordAllowed({ modeCapabilities });
+    this.careerEligible = clean && isCareerProgressionAllowed({ modeCapabilities });
+  }
+
   onDeploy(
     selected?: Modifiers,
     deployedLevelId?: string,
@@ -668,30 +612,18 @@ export class ClimbSession {
       this.modifiers = coopSetup ? {} : { ...selected };
       this.levelId = resolveLevelId(deployedLevelId);
       this.mode = coopSetup ? 'casual' : deployedMode;
-      this.coop = coopSetup?.auditorShift || coopSetup?.friendMode || coopSetup?.doubleBooking ? undefined : coopSetup?.coop;
-      this.clearAuditorMatch();
-      if (coopSetup?.auditorShift) {
-        this.auditorShift = { ...coopSetup.auditorShift, round: 1 };
-        this.auditorRound1Config = { ...this.auditorShift };
-      } else if (coopSetup?.friendMode) {
-        this.friendMode = { ...coopSetup.friendMode, round: 1 };
-        this.friendRound1Config = { ...this.friendMode };
-      } else if (coopSetup?.doubleBooking) {
-        this.doubleBooking = { ...coopSetup.doubleBooking };
-      }
+      this.match.configureFromLaunch(coopSetup);
       if (deployedLoadout) {
         this.loadout = coopSetup
           ? [...deployedLoadout]
           : this.deps.career.sanitizeLoadout(deployedLoadout, this.levelId);
       }
-      const isLocalMp = Boolean(this.coop || this.auditorShift || this.friendMode || this.doubleBooking);
-      this.recordEligible = isLocalMp ? false : this.freshEligible();
-      this.careerEligible = this.recordEligible;
+      this.setLaunchEligibility(this.match.capabilities(this.mode));
       this.resetClimbState({ syncSkin: true, keepPreparedOpening: true, prepareAudio: false });
     }
     this.deps.audio.prepareLevel(this.sim);
     this.deps.resetClock();
-    const film = this.coop || this.auditorShift || this.friendMode || this.doubleBooking ? undefined : this.chapter();
+    const film = this.chapter();
     const ready =
       film &&
       this.preparedOpening &&
@@ -748,8 +680,7 @@ export class ClimbSession {
     this.climbStart = undefined;
     this.modifiers = {};
     this.mode = 'casual';
-    this.coop = undefined;
-    this.clearAuditorMatch();
+    this.match.clear();
     rt.pause.clearCoopInput?.();
     this.loadout = undefined;
     this.recordEligible = this.freshEligible();
@@ -760,8 +691,7 @@ export class ClimbSession {
   /** Clear active climb/presentation state before mounting the Level Editor. */
   prepareForEditor(): void {
     this.clearSessionState();
-    this.coop = undefined;
-    this.clearAuditorMatch();
+    this.match.clear();
     this.runtime?.pause.clearCoopInput?.();
     this.recordEligible = false;
     this.careerEligible = false;
@@ -778,8 +708,7 @@ export class ClimbSession {
     const { audio, resetClock, getDebugTools, invincibleParam, infFaithParam } = this.deps;
     this.clearSessionState();
     resetClock();
-    this.coop = undefined;
-    this.clearAuditorMatch();
+    this.match.clear();
     pause.clearCoopInput?.();
     this.recordEligible = false;
     this.careerEligible = false;
@@ -860,7 +789,7 @@ export class ClimbSession {
         this.divineFlowThisClimb++;
       }
     }
-    const eligible = this.careerEligible;
+    const eligible = this.careerEligible && isCareerProgressionAllowed(this.sim, this.modeContext());
     if (eligible) {
       for (const event of events) {
         if (event.type === 'win') this.climbCallback = undefined;
@@ -921,50 +850,7 @@ export class ClimbSession {
         }
       }
     }
-    const auditorEnd = events.find(
-      (event): event is Extract<SimEvent, { type: 'auditorRoundEnd' }> => event.type === 'auditorRoundEnd',
-    );
-    if (auditorEnd && this.sim.auditor) {
-      const result = this.sim.auditorRoundResult();
-      if (result) {
-        if (result.round === 1) {
-          this.auditorRound1Result = result;
-          this.auditorRound2Result = null;
-          rt.pause.showAuditorIntermission?.(this.sim, result);
-        } else {
-          this.auditorRound2Result = result;
-          if (this.auditorRound1Result) {
-            rt.pause.showAuditorVerdict?.(this.sim, this.auditorRound1Result, result);
-          }
-        }
-      }
-      if (auditorEnd.reason !== 'goal') {
-        this.auditorRoundEndAt = this.sim.now;
-      }
-    }
-    const friendEnd = events.find(
-      (event): event is Extract<SimEvent, { type: 'friendRoundEnd' }> => event.type === 'friendRoundEnd',
-    );
-    if (friendEnd && this.sim.friend) {
-      const result = this.sim.friendRoundResult();
-      if (result) {
-        if (result.round === 1) {
-          this.friendRound1Result = result;
-          this.friendRound2Result = null;
-          rt.pause.showFriendIntermission?.(this.sim, result);
-        } else {
-          this.friendRound2Result = result;
-          if (this.friendRound1Result) {
-            rt.pause.showFriendVerdict?.(this.sim, this.friendRound1Result, result);
-          }
-        }
-      }
-      if (friendEnd.reason !== 'goal') {
-        this.friendRoundEndAt = this.sim.now;
-      }
-    }
-    if (events.some((event) => event.type === 'doubleBookingWin')) {
-      rt.pause.recordClimb(false);
+    if (this.match.handleSimEvents(events, this.sim, rt.pause, editor.isPlaytesting)) {
       this.summitAt = this.sim.now;
       return;
     }
@@ -973,18 +859,9 @@ export class ClimbSession {
         editor.onPlaytestSimEvents(events, this.sim);
         return;
       }
-      if (this.sim.auditor || this.sim.friend) {
-        this.summitAt = this.sim.now;
-        return;
-      }
-      if (this.sim.doubleBooking) {
-        rt.pause.recordClimb(false);
-        this.summitAt = this.sim.now;
-        return;
-      }
       editor.recordCommunityClear(this.sim, Boolean(getDebugTools()?.tainted));
       // Official Sprint medals must be persisted before Sprint prestige Citations read the records.
-      rt.pause.recordClimb(this.recordEligible);
+      rt.pause.recordClimb(this.recordEligible && isSoloRecordAllowed(this.sim, this.modeContext()));
       this.submitOfficialSprintIfEligible();
       let winUnlocked: CitationId[] = [];
       let winPayout: ClimbStarPayout | null = null;
@@ -1049,7 +926,7 @@ export class ClimbSession {
       ) {
         void rt.storyDirector.registry.resolve(winFilm.ending).catch(() => {});
       }
-      if (this.sim.audacity && !this.sim.coop) {
+      if (this.sim.audacity && isStoryCinematicAllowed(this.sim, this.modeContext())) {
         void audio.prepareEnding();
         if (
           rt.storyDirector.checkEligibility(ENDING_CINEMATIC_ID, {
@@ -1062,6 +939,14 @@ export class ClimbSession {
       }
       this.summitAt = this.sim.now;
     }
+  }
+
+  private modeContext() {
+    const ed = this.deps.editor;
+    return {
+      isCustom: Boolean(ed.customLevelDef || ed.activeCustomDoc || ed.activeCommunityCourse),
+      isPlaytesting: ed.isPlaytesting,
+    };
   }
 
   private submitOfficialSprintIfEligible(): void {
@@ -1079,6 +964,7 @@ export class ClimbSession {
     );
     const official =
       this.recordEligible &&
+      isSoloRecordAllowed(sim) &&
       this.freshEligible() &&
       sim.mode === 'sprint' &&
       sim.officialSprint &&
@@ -1179,15 +1065,8 @@ export class ClimbSession {
       this.beatHitstopMs = this.beatSlowMoMs = this.beatSlowMoTotalMs = 0;
       return true;
     }
-    if (this.auditorRoundEndAt !== null && this.sim.now - this.auditorRoundEndAt >= 900) {
-      this.auditorRoundEndAt = null;
-      this.summitAt = null;
-      this.summitHitstopMs = 0;
-      this.beatHitstopMs = this.beatSlowMoMs = this.beatSlowMoTotalMs = 0;
-      return true;
-    }
-    if (this.friendRoundEndAt !== null && this.sim.now - this.friendRoundEndAt >= 900) {
-      this.friendRoundEndAt = null;
+    if (this.match.isRoundEndReadyForSummary(this.sim.now)) {
+      this.match.clearRoundEnd();
       this.summitAt = null;
       this.summitHitstopMs = 0;
       this.beatHitstopMs = this.beatSlowMoMs = this.beatSlowMoTotalMs = 0;
@@ -1196,13 +1075,8 @@ export class ClimbSession {
     if (
       this.summitAt !== null &&
       (this.sim.summitReadyForSummary ||
-        (Boolean(this.sim.doubleBooking) && this.sim.now - this.summitAt >= 900) ||
-        (Boolean(this.sim.auditor) &&
-          this.sim.auditor!.goalX < this.sim.level.summitX &&
-          this.sim.now - this.summitAt >= 900) ||
-        (Boolean(this.sim.friend) &&
-          this.sim.friend!.goalX < this.sim.level.summitX &&
-          this.sim.now - this.summitAt >= 900) ||
+        (shouldUseFastSummary(this.sim) &&
+          this.sim.now - this.summitAt >= (this.sim.modeCapabilities.summaryDelayMs ?? 0)) ||
         // Keep the photo at the star shower. Only the short live fallback continues to the Moon.
         (!this.liveTail &&
           this.sim.audacity?.sun.porchPhase === 'beaming' &&
@@ -1236,17 +1110,11 @@ export class ClimbSession {
   finishSummitReview(): void {
     const rt = this.requireRuntime();
     if (
-      this.sim.coop ||
-      this.coop ||
-      this.sim.auditorShift ||
-      this.auditorShift ||
-      this.sim.friendMode ||
-      this.friendMode ||
-      this.sim.doubleBooking ||
-      this.doubleBooking
+      !this.sim.modeCapabilities.allowsStoryCinematics ||
+      !this.match.capabilities(this.mode).allowsStoryCinematics
     ) {
       rt.hud.setCinemascope(false);
-      const winnerSlot = this.sim.doubleBooking?.winner ?? 1;
+      const winnerSlot = summaryPhotoSlot(this.sim);
       rt.pause.captureSummaryPhoto(rt.renderer.canvas, rt.renderer.garyHeadScreen(winnerSlot), undefined);
       this.deps.audio.setMode('summary');
       rt.pause.openSummary();
@@ -1394,6 +1262,7 @@ export class ClimbSession {
         if (isTypingTarget(event.target)) return;
         if (
           event.code === 'KeyE' &&
+          this.allowsRequisition &&
           !rt.pause.paused &&
           !rt.pause.onTitleScreen &&
           !rt.pause.isLoading &&

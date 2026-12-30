@@ -28,7 +28,6 @@ import {
   RIGHT_TOTAL_RUNOFF_PX,
   clamp,
   clampNonZeroAbs,
-  hasV2Features,
   isValidPropKind,
   isValidTheme,
   slugifyId,
@@ -38,6 +37,7 @@ import {
   type CustomRemixSource,
   type CustomStoryDef,
 } from './schema';
+import { hasV2Features } from '../custom-registry';
 import { cloneCustomLevel } from './terrain';
 
 function sanitizeLureText(raw: unknown): string | undefined {

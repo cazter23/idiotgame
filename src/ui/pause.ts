@@ -1,3 +1,6 @@
+import type { MatchSummaryPayload } from '../app/match-summary';
+import { MODE_CAPABILITIES } from '../sim/game-mode';
+import { getModeUiPolicy, type MatchSummaryPresentation } from './mode-ui-policy';
 import './pause.css';
 import './pause/title.css';
 import './pause/pause-menu.css';
@@ -124,6 +127,7 @@ export class Pause {
   private readonly heading: HTMLElement;
   private readonly muteBtn: HTMLButtonElement;
   private readonly restartBtn: HTMLButtonElement;
+  private readonly mountainsBtn: HTMLButtonElement;
   private readonly switchOfficialBtn: HTMLButtonElement;
   private readonly sprintGuideBtn: HTMLButtonElement;
   private readonly pauseMeta: HTMLElement;
@@ -218,6 +222,7 @@ export class Pause {
       toTitle: () => this.toTitle(),
     });
     this.restartBtn = pause.restart;
+    this.mountainsBtn = pause.mountainsBtn;
     this.switchOfficialBtn = pause.switchOfficial;
     this.sprintGuideBtn = pause.sprintGuide;
     this.pauseMeta = pause.meta;
@@ -684,9 +689,11 @@ export class Pause {
     const nextUnlocked = Boolean(next && this.career.isLevelUnlocked(next.id));
     const justUnlockedNext = Boolean(next && promotions.some((promo) => promo.unlockedLevelId === next.id));
     const canReplayEnding = sim.level.id === 'mt-audacity' && Boolean(this.hooks.onReplayEnding);
-    const isCasualCampaign = sim.mode === 'casual' && !this.activeCommunityCourse && isStoryCaseId(sim.level.id);
-    const isCoop = Boolean(sim.coop || sim.auditorShift || sim.friendMode || sim.doubleBooking);
-    const isDoubleBooking = Boolean(sim.doubleBooking);
+    const isCasualCampaign = sim.modeCapabilities.allowsCareerProgression &&
+      sim.mode === 'casual' && !this.activeCommunityCourse && isStoryCaseId(sim.level.id);
+    const isCoop = sim.modeCapabilities.isLocalMp;
+    const presentation = getModeUiPolicy(sim.modeId ?? sim.mode).summaryPresentation?.(sim);
+    const againPrimary = presentation?.primaryAction === 'again';
     const isFirstCampaignClear = !isCoop && isCasualCampaign && Boolean(this.latestCompletion.isFirstCampaignClear);
 
     this.auditorNextRoundBtn.hidden = true;
@@ -694,107 +701,73 @@ export class Pause {
     this.againBtn.hidden = false;
     this.summaryTitleBtn.textContent = 'Main menu';
     this.summaryCoopBtn.hidden = !isCoop;
-    this.summaryCoopBtn.textContent = isDoubleBooking ? 'Change Mode / Mountain' : '2P Lobby';
-    this.nextLevelBtn.hidden = isCoop || !nextUnlocked;
+    this.summaryCoopBtn.textContent = presentation?.coopBtnLabel ?? '2P Lobby';
+    this.nextLevelBtn.hidden = isCoop || !sim.modeCapabilities.allowsCareerProgression || !nextUnlocked;
     if (next && nextUnlocked) {
       this.nextLevelBtn.textContent = `${justUnlockedNext ? 'Next Case' : 'Next'}: ${next.name}`;
     }
-    this.replayEndingBtn.hidden = isCoop || !canReplayEnding;
-    this.againBtn.textContent = isDoubleBooking ? 'Race Again' : sim.mode === 'sprint' ? 'Sprint again' : 'Climb again';
-    this.summaryTitleBtn.classList.toggle('primary', !isDoubleBooking);
+    this.replayEndingBtn.hidden = isCoop || !sim.modeCapabilities.allowsStoryCinematics || !canReplayEnding;
+    this.againBtn.textContent = presentation?.againLabel ?? (sim.mode === 'sprint' ? 'Sprint again' : 'Climb again');
+    this.summaryTitleBtn.classList.toggle('primary', !againPrimary);
     this.summaryTitleBtn.classList.toggle('is-homecoming', isFirstCampaignClear);
     this.nextLevelBtn.classList.remove('primary');
-    this.againBtn.classList.toggle('primary', isDoubleBooking);
-    this.firstButton.summary = isDoubleBooking ? this.againBtn : this.summaryTitleBtn;
+    this.againBtn.classList.toggle('primary', againPrimary);
+    this.firstButton.summary = againPrimary ? this.againBtn : this.summaryTitleBtn;
   }
 
-  /** Show the Round 1 -> Round 2 "SHIFT CHANGE" intermission overlay for The Auditor's Shift. */
+  private syncMatchSummaryActions(
+    { intermission, nextRoundLabel, rematchLabel, coopBtnLabel }: MatchSummaryPresentation,
+    isLocalMp: boolean,
+  ): void {
+    this.auditorNextRoundBtn.textContent = nextRoundLabel ?? 'Start Round 2 (Swap Roles)';
+    this.auditorNextRoundBtn.hidden = !intermission;
+    this.auditorNextRoundBtn.classList.toggle('primary', intermission);
+    this.againBtn.hidden = intermission;
+    if (!intermission) this.againBtn.textContent = rematchLabel ?? 'Rematch';
+    this.againBtn.classList.toggle('primary', !intermission);
+    this.nextLevelBtn.hidden = true;
+    this.replayEndingBtn.hidden = true;
+    this.summaryCoopBtn.hidden = !isLocalMp;
+    this.summaryCoopBtn.textContent = coopBtnLabel ?? '2P Lobby';
+    this.summaryTitleBtn.textContent = 'Main menu';
+    this.summaryTitleBtn.classList.remove('primary', 'is-homecoming');
+    this.firstButton.summary = intermission ? this.auditorNextRoundBtn : this.againBtn;
+  }
+
+  showMatchSummary(sim: Sim, payload: MatchSummaryPayload): void {
+    const built = getModeUiPolicy(payload.modeId).buildMatchSummary?.(sim, payload, this.coopInput);
+    if (!built) return;
+    const isLocalMp = (sim.modeCapabilities ?? MODE_CAPABILITIES[sim.mode ?? 'casual']).isLocalMp;
+    this.summaryHeadingOverride = built.heading;
+    this.summaryIsIntermission = built.intermission;
+    this.latestCompletion = { isFirstCampaignClear: false, newlyAffordable: [] };
+    this.summary.showCustomReport(sim, built.html, { isLocalMp });
+    this.syncMatchSummaryActions(built, isLocalMp);
+  }
+
   showAuditorIntermission(sim: Sim, round1: AuditorRoundResult) {
-    this.summaryHeadingOverride = 'Shift Change';
-    this.summaryIsIntermission = true;
-    this.latestCompletion = { isFirstCampaignClear: false, newlyAffordable: [] };
-    this.summary.showAuditorIntermission(sim, round1, this.coopInput);
-    this.auditorNextRoundBtn.hidden = false;
-    this.auditorNextRoundBtn.classList.add('primary');
-    this.againBtn.hidden = true;
-    this.againBtn.classList.remove('primary');
-    this.nextLevelBtn.hidden = true;
-    this.replayEndingBtn.hidden = true;
-    this.summaryCoopBtn.hidden = false;
-    this.summaryCoopBtn.textContent = '2P Lobby';
-    this.summaryTitleBtn.textContent = 'Main menu';
-    this.summaryTitleBtn.classList.remove('primary', 'is-homecoming');
-    this.firstButton.summary = this.auditorNextRoundBtn;
+    this.showMatchSummary(sim, { modeId: 'auditor', stage: 'intermission', round1 });
   }
 
-  /** Show the final 2-column Heaven HR Audit Verdict after Round 2 of The Auditor's Shift. */
   showAuditorVerdict(sim: Sim, round1: AuditorRoundResult, round2: AuditorRoundResult) {
-    this.summaryHeadingOverride = 'Audit Verdict';
-    this.summaryIsIntermission = false;
-    this.latestCompletion = { isFirstCampaignClear: false, newlyAffordable: [] };
-    this.summary.showAuditorVerdict(sim, round1, round2);
-    this.auditorNextRoundBtn.hidden = true;
-    this.auditorNextRoundBtn.classList.remove('primary');
-    this.againBtn.hidden = false;
-    this.againBtn.textContent = 'Rematch';
-    this.againBtn.classList.add('primary');
-    this.nextLevelBtn.hidden = true;
-    this.replayEndingBtn.hidden = true;
-    this.summaryCoopBtn.hidden = false;
-    this.summaryCoopBtn.textContent = '2P Lobby';
-    this.summaryTitleBtn.textContent = 'Main menu';
-    this.summaryTitleBtn.classList.remove('primary', 'is-homecoming');
-    this.firstButton.summary = this.againBtn;
+    this.showMatchSummary(sim, { modeId: 'auditor', stage: 'verdict', round1, round2 });
   }
 
-  /** Show the Round 1 -> Round 2 "SHIFT CHANGE" handoff for Keep Your Friend Alive. */
   showFriendIntermission(sim: Sim, round1: FriendRoundResult) {
-    this.summaryHeadingOverride = 'Shift Change';
-    this.summaryIsIntermission = true;
-    this.latestCompletion = { isFirstCampaignClear: false, newlyAffordable: [] };
-    this.summary.showFriendIntermission(sim, round1, this.coopInput);
-    this.auditorNextRoundBtn.hidden = false;
-    this.auditorNextRoundBtn.classList.add('primary');
-    this.againBtn.hidden = true;
-    this.againBtn.classList.remove('primary');
-    this.nextLevelBtn.hidden = true;
-    this.replayEndingBtn.hidden = true;
-    this.summaryCoopBtn.hidden = false;
-    this.summaryCoopBtn.textContent = '2P Lobby';
-    this.summaryTitleBtn.textContent = 'Main menu';
-    this.summaryTitleBtn.classList.remove('primary', 'is-homecoming');
-    this.firstButton.summary = this.auditorNextRoundBtn;
+    this.showMatchSummary(sim, { modeId: 'friend', stage: 'intermission', round1 });
   }
 
-  /** Show the final 2-column verdict after Round 2 of Keep Your Friend Alive. */
   showFriendVerdict(sim: Sim, round1: FriendRoundResult, round2: FriendRoundResult) {
-    this.summaryHeadingOverride = 'Final Verdict';
-    this.summaryIsIntermission = false;
-    this.latestCompletion = { isFirstCampaignClear: false, newlyAffordable: [] };
-    this.summary.showFriendVerdict(sim, round1, round2);
-    this.auditorNextRoundBtn.hidden = true;
-    this.auditorNextRoundBtn.classList.remove('primary');
-    this.againBtn.hidden = false;
-    this.againBtn.textContent = 'Rematch';
-    this.againBtn.classList.add('primary');
-    this.nextLevelBtn.hidden = true;
-    this.replayEndingBtn.hidden = true;
-    this.summaryCoopBtn.hidden = false;
-    this.summaryCoopBtn.textContent = '2P Lobby';
-    this.summaryTitleBtn.textContent = 'Main menu';
-    this.summaryTitleBtn.classList.remove('primary', 'is-homecoming');
-    this.firstButton.summary = this.againBtn;
+    this.showMatchSummary(sim, { modeId: 'friend', stage: 'verdict', round1, round2 });
   }
 
   /** Gary just reached the sun: note the climb (and any personal bests) right away, so they count
    *  even if you restart during his celebration. The summary itself comes up with showSummary(). */
   recordClimb(recordEligible: boolean) {
-    this.summaryHeadingOverride = null;
-    this.summaryIsIntermission = false;
     const sim = this.getSim();
-    if (sim.coop || sim.auditorShift || sim.friendMode || sim.doubleBooking) {
-      if (sim.doubleBooking) this.summaryHeadingOverride = 'Double Booking';
-      // Local MP climbs are isolated from solo progression, PBs, Sprint boards, and story state.
+    this.summaryHeadingOverride = getModeUiPolicy(sim.modeId ?? sim.mode).summaryPresentation?.(sim)?.heading ?? null;
+    this.summaryIsIntermission = false;
+    if (!sim.modeCapabilities.allowsSoloRecords) {
       this.latestCompletion = { isFirstCampaignClear: false, newlyAffordable: [] };
       this.summary.show(sim, false);
       this.syncSummaryActions(sim, []);
@@ -1112,6 +1085,7 @@ export class Pause {
         trailTrack: this.trailTrack,
         stats: this.stats,
         restartBtn: this.restartBtn,
+        mountainsBtn: this.mountainsBtn,
         switchOfficialBtn: this.switchOfficialBtn,
         sprintGuideBtn: this.sprintGuideBtn,
         pauseHelp: this.pauseHelp,

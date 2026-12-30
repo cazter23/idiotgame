@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { registerHooks } from 'node:module';
 import {
   CAMPAIGNS,
   DAY_SHIFT_CAMPAIGN,
@@ -51,7 +52,23 @@ import {
   isLevelUnlocked,
   levelUnlockRequirement,
 } from '../src/sim/progression';
-import { Sim } from '../src/sim/sim';
+import {
+  GAME_MODES,
+  modeCapabilities,
+  registerGameMode,
+  type BuiltInModeId,
+} from '../src/sim/game-mode';
+import { Sim, type SimOptions } from '../src/sim/sim';
+import {
+  MatchController,
+  createMatchRounds,
+  isCareerProgressionAllowed,
+  isSoloRecordAllowed,
+  isStoryCinematicAllowed,
+  registerModePolicy,
+  shouldUseFastSummary,
+  summaryPhotoSlot,
+} from '../src/app/mode-policy';
 import { verifySprintReplay } from '../src/sim/sprint-replay';
 import { isStoryCaseId } from '../src/sim/story-state';
 import { createGravityTideRule, type GravityTideRuleInstance } from '../src/sim/world-rules';
@@ -67,10 +84,17 @@ import {
 import { ALL_SYNERGY_KINDS } from '../src/sim/synergies';
 import { THEMES, getTheme } from '../src/render/themes';
 import { MARMOT_GAG_ANIMATORS, MARMOT_GAG_BUILDERS, PROP_REGISTRY, vignetteClearZones } from '../src/render/vignettes';
+import type { MatchRoundResult } from '../src/app/match-summary';
+import { CareerStore } from '../src/ui/career-store';
 import { getExpeditionMap } from '../src/ui/expedition-map';
+import { registerModeUiPolicy } from '../src/ui/mode-ui-policy';
+import { buildPauseView, renderPauseMenu, type PauseHooks } from '../src/ui/pause/pause-dom';
 import { POWER_META, POWER_META_BY_KIND, getPowerMeta } from '../src/ui/power-meta';
 import { parseSavedLoadouts } from '../src/ui/level-select';
-import { parseAllSprintRecords } from '../src/ui/run-records';
+import { SPRINT_BESTS_KEY, parseAllSprintRecords } from '../src/ui/run-records';
+import { BESTS_KEY, RunSummary } from '../src/ui/run-summary';
+import { SettingsStore } from '../src/ui/settings';
+import { withFakeDom, type FakeElement } from './fake-dom';
 import { makeTestLevel, ticks } from './helpers';
 
 function walkTsFiles(dir: string): string[] {
@@ -573,5 +597,471 @@ test('Zero-regression defaults: campaign levels have no gravity tide, sun target
       assert.deepEqual(POWER_UNLOCK_BY_LEVEL[kind], def.unlock);
       assert.equal(POWER_DISPLAY_NAMES[kind], def.displayName);
     }
+  }
+});
+
+const modeLaunches = {
+  casual: {},
+  sprint: { mode: 'sprint' },
+  coop: { coop: { ruleset: 'shared' } },
+  auditor: { auditorShift: { guardianActor: 1, auditorActor: 2, shiftLength: 'quick', round: 1 } },
+  friend: { friendMode: { guardianActor: 1, garyActor: 2, shiftLength: 'quick', round: 1 } },
+  doubleBooking: { doubleBooking: { shiftLength: 'quick' } },
+} satisfies Record<BuiltInModeId, SimOptions>;
+
+test('GAME_MODES resolves every built-in driver and isolates local matches from solo records and story', () => {
+  const entries = Object.entries(modeLaunches);
+  assert.deepEqual([...GAME_MODES.keys()].sort(), entries.map(([id]) => id).sort());
+  for (const [id, options] of entries) {
+    const sim = new Sim({ level: makeTestLevel(), seed: 42, ...options });
+    const descriptor = GAME_MODES.get(id);
+    assert.ok(descriptor, `missing descriptor for ${id}`);
+    assert.equal(sim.modeDriver.id, id);
+    assert.equal(sim.modeId, sim.modeCapabilities.id);
+    assert.equal(sim.modeCapabilities, descriptor.capabilities);
+    assert.equal(sim.isLocalMp, id !== 'casual' && id !== 'sprint');
+    if (sim.isLocalMp) {
+      assert.equal(sim.modeCapabilities.allowsSoloRecords, false);
+      assert.equal(sim.modeCapabilities.allowsCareerProgression, false);
+      assert.equal(sim.modeCapabilities.allowsStoryCinematics, false);
+    } else {
+      assert.equal(isSoloRecordAllowed(sim), true);
+      assert.equal(isSoloRecordAllowed(sim, { isCustom: true }), false);
+      assert.equal(isCareerProgressionAllowed(sim, { isPlaytesting: true }), false);
+      assert.equal(isStoryCinematicAllowed(sim, { isCustom: true }), false);
+    }
+  }
+});
+
+test('Sim launch precedence resolves the highest-priority built-in when options overlap', () => {
+  const precedence = ['doubleBooking', 'friend', 'auditor', 'coop', 'sprint', 'casual'] as const;
+  for (const [index, winner] of precedence.entries()) {
+    const options = Object.assign({}, ...precedence.slice(index).map((id) => modeLaunches[id]));
+    const sim = new Sim({ level: makeTestLevel(), seed: 42, ...options });
+    assert.equal(sim.modeId, winner);
+    assert.equal(sim.mode, winner === 'casual' ? 'casual' : 'sprint', 'legacy traversal format is preserved');
+    assert.equal(Boolean(sim.doubleBooking), winner === 'doubleBooking');
+    assert.equal(Boolean(sim.friendMode), winner === 'friend');
+    assert.equal(Boolean(sim.auditorShift), winner === 'auditor');
+    assert.equal(Boolean(sim.coop), winner === 'coop');
+  }
+});
+
+test('a registered Daily Shift driver and policy can run a custom goal and preserve solo records', () => {
+  const id = 'daily-shift';
+  const capabilities = modeCapabilities(id, { allowsSummitClimax: false, summaryDelayMs: 900 });
+  const hooks: string[] = [];
+  const unregister = registerGameMode({
+    capabilities,
+    create(host, _options, level) {
+      return {
+        id,
+        capabilities,
+        goalX: level.start.x + 400,
+        onStartAt: (x) => hooks.push(`start:${x}`),
+        onTick: () => hooks.push('tick'),
+        onGaryDeath: () => ({ finalCause: 'Daily Shift incident.' }),
+        onWin: () => { hooks.push(`win:${host.sim.won}`); },
+      };
+    },
+  });
+  const unregisterPolicy = registerModePolicy({
+    id,
+    summaryPhotoSlot: () => 2,
+    onSimEvents(events, _sim, pause) {
+      if (!events.some((event) => event.type === 'win')) return false;
+      pause.recordClimb(false);
+      return true;
+    },
+  });
+  try {
+    const controller = new MatchController();
+    controller.configureFromLaunch({ modeId: id, input: { mode: 'shared-keyboard' } });
+    assert.equal(controller.capabilities('casual'), capabilities);
+    const sim = new Sim({ level: makeTestLevel(), seed: 42, startX: 100, ...controller.toSimOptions() });
+    assert.equal(sim.modeId, id);
+    assert.equal(isSoloRecordAllowed(sim), false);
+    assert.equal(isCareerProgressionAllowed(sim), false);
+    assert.equal(isStoryCinematicAllowed(sim), false);
+
+    sim.tick();
+    assert.deepEqual(hooks, ['start:100', 'tick']);
+    sim.killGary('Original incident.', 'flattened');
+    const death = sim.drainEvents().find((event) => event.type === 'death');
+    assert.equal(death?.cause, 'Daily Shift incident.');
+    sim.teleportGary(450);
+    sim.tick();
+    assert.equal(sim.won, true);
+    assert.ok(sim.gary.x < sim.level.summitX);
+    assert.deepEqual(hooks.slice(-2), ['tick', 'win:false']);
+    assert.equal(shouldUseFastSummary(sim), true);
+    assert.equal(summaryPhotoSlot(sim), 2);
+    const recordEligibility: boolean[] = [];
+    assert.equal(controller.handleSimEvents(sim.drainEvents(), sim, {
+      recordClimb: (eligible) => recordEligibility.push(eligible),
+    }), true);
+    assert.deepEqual(recordEligibility, [false]);
+    withFakeDom(({ document }) => {
+      const summary = new RunSummary(document.createElement('div') as unknown as HTMLElement);
+      summary.show(sim, true);
+      assert.equal(localStorage.getItem(BESTS_KEY), null);
+    });
+  } finally {
+    unregisterPolicy();
+    unregister();
+  }
+});
+
+test('mode lifecycle and eligibility stay behind the driver and capability interfaces', () => {
+  for (const path of ['app/story-runner.ts', 'app/climb-session.ts', 'ui/pause.ts', 'ui/run-summary.ts']) {
+    const src = readFileSync(new URL(`../src/${path}`, import.meta.url), 'utf8');
+    const modeField = String.raw`!?\s*(?:this\.)?(?:sim\.)?(?:coop|auditorShift|friendMode|doubleBooking)\b`;
+    assert.doesNotMatch(src, new RegExp(`(?:${modeField}\\s*(?:\\|\\||&&)\\s*){3}${modeField}`), path);
+  }
+  const simSrc = readFileSync(new URL('../src/sim/sim.ts', import.meta.url), 'utf8');
+  assert.doesNotMatch(simSrc, /\b(?:killGaryDoubleBooking|stepDoubleBooking)\b/);
+});
+
+test('non-solo modes never qualify as Official Sprint or export Sprint replays', () => {
+  const coopSprint = new Sim({
+    level: makeTestLevel(),
+    seed: 42,
+    mode: 'sprint',
+    modifiers: { ironGary: true },
+    coop: { ruleset: 'shared' },
+  });
+  assert.equal(coopSprint.modeId, 'coop');
+  assert.equal(coopSprint.officialSprint, false);
+  coopSprint.debugForceWin();
+  assert.equal(coopSprint.exportSprintReplay(1), null);
+});
+
+test('a single-Gary mode intercepting onGaryDeath preserves pending triggers and leaves Gary alive', () => {
+  const id = 'divine-shield-test';
+  const capabilities = modeCapabilities(id);
+  let intercepted = 0;
+  const unregister = registerGameMode({
+    capabilities,
+    create: () => ({
+      id,
+      capabilities,
+      onGaryDeath: () => {
+        intercepted++;
+        return { handled: true };
+      },
+    }),
+  });
+  try {
+    const sim = new Sim({ level: makeTestLevel(), seed: 42, modeId: id });
+    sim.pendingTriggerFires.push({ fireAt: 1000, targetId: 'gate-1' });
+    sim.killGary('Test impact.', 'splat');
+    assert.equal(intercepted, 1);
+    assert.equal(sim.gary.alive, true);
+    assert.equal(sim.deaths, 0);
+    assert.equal(sim.pendingTriggerFires.length, 1);
+  } finally {
+    unregister();
+  }
+});
+
+const testPauseHooks: PauseHooks = {
+  onCue() {},
+  onChange() {},
+  tuning: false,
+  onRestart() {},
+  onNextLevel() {},
+  onTitle() {},
+};
+
+test('a registered UI policy owns pause presentation and can render a solo report without records', () => {
+  const id = 'gauntlet-ui-test';
+  const capabilities = modeCapabilities(id, { allowsSoloRecords: false });
+  const pauseHelp = '<p>Gauntlet controls</p>';
+  const summaryHtml = '<p>Gauntlet results</p>';
+  const unregisterGameMode = registerGameMode({ capabilities, create: () => ({ id, capabilities }) });
+  const unregisterPolicy = registerModePolicy({
+    id,
+    fromLaunch: () => ({ startX: 100 }),
+  });
+  const unregisterUi = registerModeUiPolicy({
+    id,
+    pauseCapabilities: () => ({ restartLabel: 'Retry gauntlet', allowMountainPicker: false }),
+    pauseMeta: (sim) => ({
+      modeLabel: 'Gauntlet <A & B>',
+      targetX: sim.level.start.x + 600,
+      leadX: sim.level.start.x + 150,
+    }),
+    renderPauseHelp: () => pauseHelp,
+    summaryPresentation: () => ({ renderHtml: () => summaryHtml }),
+  });
+  try {
+    const controller = new MatchController();
+    controller.configureFromLaunch({ modeId: id, input: { mode: 'shared-keyboard' } });
+    const sim = new Sim({ level: makeTestLevel(), seed: 42, ...controller.toSimOptions() });
+    assert.equal(sim.gary.x, 100);
+    assert.equal(sim.modeCapabilities.isLocalMp, false);
+    withFakeDom(({ document }) => {
+      const panel = document.createElement('div') as unknown as HTMLElement;
+      const view = buildPauseView(panel, false, testPauseHooks, {
+        resume() {},
+        restart() {},
+        switchOfficial() {},
+        openSprintGuide() {},
+        openLevels() {},
+        openSettings() {},
+        toTitle() {},
+      });
+      renderPauseMenu({
+        sim,
+        settings: new SettingsStore().value,
+        career: new CareerStore(),
+        hooks: testPauseHooks,
+        isTouch: false,
+        ui: {
+          menu: panel,
+          pauseMeta: view.meta,
+          trailReadout: view.trailReadout,
+          trailTrack: view.trailTrack,
+          stats: view.stats,
+          restartBtn: view.restart,
+          switchOfficialBtn: view.switchOfficial,
+          sprintGuideBtn: view.sprintGuide,
+          mountainsBtn: view.mountainsBtn,
+          pauseHelp: view.pauseHelp,
+        },
+      });
+      assert.match(view.meta.innerHTML, /Gauntlet &lt;A &amp; B>/);
+      assert.doesNotMatch(view.meta.innerHTML, /Gauntlet <A & B>/);
+      assert.equal(view.restart.textContent, 'Retry gauntlet');
+      assert.equal(view.trailTrack.getAttribute('aria-valuenow'), '25');
+      assert.equal(view.pauseHelp.innerHTML, pauseHelp);
+      assert.equal(view.mountainsBtn.hidden, true);
+
+      const report = document.createElement('div');
+      const summary = new RunSummary(report as unknown as HTMLElement);
+      summary.show(sim, true);
+      assert.equal(report.innerHTML, summaryHtml);
+      assert.equal(localStorage.getItem(BESTS_KEY), null);
+      assert.equal(localStorage.getItem(SPRINT_BESTS_KEY), null);
+    });
+  } finally {
+    unregisterUi();
+    unregisterPolicy();
+    unregisterGameMode();
+  }
+});
+
+function findDescendant(root: FakeElement, selector: string): FakeElement | undefined {
+  if (root.matches(selector)) return root;
+  for (const child of root.children) {
+    const found = findDescendant(child, selector);
+    if (found) return found;
+  }
+}
+
+test('a registered two-round mode renders its intermission and verdict through Pause', async (t) => {
+  const cssHooks = registerHooks({
+    resolve(specifier, context, nextResolve) {
+      if (specifier.endsWith('.css')) {
+        return { url: 'data:text/javascript,export default "";', shortCircuit: true };
+      }
+      return nextResolve(specifier, context);
+    },
+  });
+  t.after(() => cssHooks.deregister());
+  const { Pause } = await import('../src/ui/pause');
+  const id = 'duel-ui-test';
+  const capabilities = modeCapabilities(id, { twoRoundMatch: true, isLocalMp: true });
+  const unregisterGameMode = registerGameMode({ capabilities, create: () => ({ id, capabilities }) });
+  const unregisterPolicy = registerModePolicy({
+    id,
+    createMatch: () => createMatchRounds<MatchRoundResult, MatchRoundResult>(
+      id,
+      { round: 1 },
+      ({ round }) => ({ seed: round }),
+      () => ({ round: 2 }),
+      (events, sim) => events.some((event) => event.type === 'win')
+        ? { reason: 'goal', result: { round: sim.seed === 1 ? 1 : 2 } }
+        : undefined,
+    ),
+  });
+  const unregisterUi = registerModeUiPolicy({
+    id,
+    pauseCapabilities: () => ({ restartLabel: 'Restart duel' }),
+    pauseMeta: () => ({ modeLabel: 'Duel test' }),
+    buildMatchSummary: (_sim, { stage, round1, round2 }, input) => ({
+      heading: stage === 'intermission' ? 'Duel break' : 'Duel outcome',
+      html: `<p>Duel rounds: ${round1.round}${round2 ? ` and ${round2.round}` : ''} (${input?.mode})</p>`,
+      intermission: stage === 'intermission',
+      nextRoundLabel: 'Continue duel',
+      rematchLabel: 'Duel again',
+      coopBtnLabel: 'Duel setup',
+    }),
+  });
+  try {
+    const controller = new MatchController();
+    const input = { mode: 'shared-keyboard' } as const;
+    controller.configureFromLaunch({ modeId: id, input });
+    const level = makeTestLevel();
+    let sim = new Sim({ level, ...controller.toSimOptions() });
+    withFakeDom(({ document }) => {
+      const container = document.createElement('div');
+      let rematches = 0;
+      const pause = new Pause(container as unknown as HTMLElement, () => sim, new SettingsStore(), {
+        ...testPauseHooks,
+        onStartAuditorRound2() {
+          assert.equal(controller.advanceToRound2(), true);
+          sim = new Sim({ level, ...controller.toSimOptions() });
+          pause.resume(true);
+        },
+        onRestart() { rematches++; },
+      }, false);
+      pause.setCoopInput(input);
+      const heading = findDescendant(container, '.pause-title');
+      const report = findDescendant(container, '.run-summary');
+      const next = findDescendant(container, '.summary-auditor-next-btn');
+      const again = findDescendant(container, '.summary-again');
+      const lobby = findDescendant(container, '.summary-coop-btn');
+      assert.ok(heading && report && next && again && lobby);
+
+      const finishRound = () => {
+        sim.debugForceWin();
+        assert.equal(controller.handleSimEvents(sim.drainEvents(), sim, pause), true);
+        pause.openSummary();
+      };
+      finishRound();
+      assert.equal(heading.textContent, 'Duel break');
+      assert.equal(report.innerHTML, '<p>Duel rounds: 1 (shared-keyboard)</p>');
+      assert.equal(next.textContent, 'Continue duel');
+      assert.equal(next.hidden, false);
+      assert.equal(again.hidden, true);
+      assert.equal(lobby.textContent, 'Duel setup');
+      assert.equal(lobby.hidden, false);
+      assert.equal(document.activeElement, next);
+      assert.equal(pause.canRestart, false);
+
+      next.click();
+      finishRound();
+      assert.equal(heading.textContent, 'Duel outcome');
+      assert.equal(report.innerHTML, '<p>Duel rounds: 1 and 2 (shared-keyboard)</p>');
+      assert.equal(next.hidden, true);
+      assert.equal(again.textContent, 'Duel again');
+      assert.equal(again.hidden, false);
+      assert.equal(lobby.hidden, false);
+      assert.equal(document.activeElement, again);
+      assert.equal(pause.canRestart, true);
+      again.click();
+      assert.equal(rematches, 1);
+    });
+  } finally {
+    unregisterUi();
+    unregisterPolicy();
+    unregisterGameMode();
+  }
+});
+
+test('solo non-career and two-round UI policies hide irrelevant CTAs and honor allowRequisition: false', async (t) => {
+  const cssHooks = registerHooks({
+    resolve(specifier, context, nextResolve) {
+      if (specifier.endsWith('.css')) {
+        return { url: 'data:text/javascript,export default "";', shortCircuit: true };
+      }
+      return nextResolve(specifier, context);
+    },
+  });
+  t.after(() => cssHooks.deregister());
+  const [{ Pause }, { Hud }] = await Promise.all([
+    import('../src/ui/pause'),
+    import('../src/ui/hud'),
+  ]);
+  const id = 'solo-duel-ui-test';
+  const capabilities = modeCapabilities(id, {
+    twoRoundMatch: true,
+    isLocalMp: false,
+    allowsCareerProgression: false,
+  });
+  const unregisterGameMode = registerGameMode({ capabilities, create: () => ({ id, capabilities }) });
+  const unregisterUi = registerModeUiPolicy({
+    id,
+    pauseCapabilities: () => ({ restartLabel: 'Restart solo duel', allowRequisition: false }),
+    pauseMeta: () => ({ modeLabel: 'Solo Duel' }),
+    buildMatchSummary: (_sim, { stage }) => ({
+      heading: stage === 'intermission' ? 'Halftime' : 'Result',
+      html: '<p>Solo duel report</p>',
+      intermission: stage === 'intermission',
+    }),
+  });
+  try {
+    const sim = new Sim({ levelId: 'tutorial', seed: 42, modeId: id });
+    withFakeDom(({ document }) => {
+      const container = document.createElement('div');
+      const career = new CareerStore();
+      career.recordWin({
+        levelId: 'tutorial',
+        deaths: 0,
+        loadout: sim.loadout,
+        modifiers: {},
+        bestDevotionStreak: 0,
+        sprintRecords: {},
+        allLevelIds: LEVELS.map((level) => level.id),
+        shrinesBuilt: 0,
+        synergiesCount: 0,
+        clutchSavesCount: 0,
+        mode: 'casual',
+        officialSprint: false,
+      });
+      const pause = new Pause(
+        container as unknown as HTMLElement,
+        () => sim,
+        new SettingsStore(),
+        testPauseHooks,
+        false,
+        undefined,
+        career,
+      );
+      const nextMountain = findDescendant(container, '.travel-ticket');
+      const coopLobby = findDescendant(container, '.summary-coop-btn');
+      assert.ok(nextMountain && coopLobby);
+
+      pause.recordClimb(false);
+      assert.equal(nextMountain.hidden, true, 'non-career modes must not show Next Mountain CTA');
+      assert.equal(coopLobby.hidden, true, 'non-Local-MP modes must not show 2P Lobby CTA');
+
+      pause.showMatchSummary(sim, { modeId: id, stage: 'intermission', round1: { round: 1 } });
+      assert.equal(coopLobby.hidden, true, 'solo two-round intermission must not show 2P Lobby CTA');
+
+      const hudHost = document.createElement('div');
+      const hud = new Hud(hudHost as unknown as HTMLElement, () => {});
+      const mockRenderer = {
+        width: 1280,
+        height: 720,
+        worldToScreen: () => ({ x: 0, y: 0 }),
+        garyHeadScreen: () => ({ x: 0, y: 0 }),
+      } as never;
+      const mockInput = { activePower: 'gust', drag: null } as never;
+      const casualAudacitySim = new Sim({ levelId: 'mt-audacity', startX: 3250, seed: 42 });
+      assert.ok(casualAudacitySim.audacity?.deskInRange);
+      hud.update(casualAudacitySim, mockRenderer, mockInput);
+      const reqBtn = findDescendant(hudHost, '.requisition-pill');
+      assert.ok(reqBtn);
+      assert.equal(reqBtn.hidden, false, 'casual mode shows HUD requisition button at desk');
+
+      const audacitySim = new Sim({ levelId: 'mt-audacity', startX: 3250, seed: 42, modeId: id });
+      assert.ok(audacitySim.audacity?.deskInRange);
+      hud.update(audacitySim, mockRenderer, mockInput);
+      assert.equal(reqBtn.hidden, true, 'allowRequisition: false must hide the HUD requisition button');
+    });
+  } finally {
+    unregisterUi();
+    unregisterGameMode();
+  }
+});
+
+test('generic pause and summary views leave built-in mode detection to the UI policies', () => {
+  const pauseDom = readFileSync(new URL('../src/ui/pause/pause-dom.ts', import.meta.url), 'utf8');
+  assert.doesNotMatch(pauseDom, /\bsim\s*(?:\.|\?\.)\s*(?:coop|auditorShift|auditor|friendMode|friend|doubleBooking)\b/);
+  for (const file of ['pause.ts', 'run-summary.ts']) {
+    const src = readFileSync(new URL(`../src/ui/${file}`, import.meta.url), 'utf8');
+    assert.doesNotMatch(src, /\bmodeId\s*===\s*['"]doubleBooking['"]/, file);
   }
 });

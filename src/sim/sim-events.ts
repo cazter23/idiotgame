@@ -1,3 +1,4 @@
+import type { SimModeId } from './game-mode';
 import type { AudacityBeatKind } from './audacity';
 import type { DeathKind, SpeechCue } from './gary';
 import type { HazardKind } from './hazards';
@@ -314,6 +315,8 @@ export interface SimOptions {
   modifiers?: Modifiers;
   /** Game mode (defaults to casual stroll). Sunset Sprint uses a fixed canonical seed per mountain. */
   mode?: GameMode;
+  /** Explicit driver selection for registered modes. */
+  modeId?: SimModeId;
   /** Local two-player Committee of Gods rules. Omit for solo climbs. */
   coop?: CoopConfig;
   /** Local 1v1 PvP The Auditor's Shift round configuration. Omit for solo/Co-Op climbs. */

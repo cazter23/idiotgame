@@ -201,27 +201,9 @@ export const CUSTOM_ITEM_BOUNDS = {
   rulesWindBias: { min: -2.0, max: 2.0, default: 0 },
 } as const;
 
-export const CUSTOM_V2_ITEM_KINDS = [
-  'dustDevil',
-  'sunPendulum',
-  'solarPrism',
-  'avalanche',
-  'cornice',
-  'snowballPatch',
-  'starlightDome',
-  'sunFlare',
-  'rubberStamp',
-  'soulTube',
-  'hallMonitor',
-  'powderZone',
-  'screeZone',
-  'prop',
-  'checkpoint',
-  'triggerPad',
-  'quipTrigger',
-  'gravityZone',
-] as const;
-
+// Fully enumerated so schema.ts stays a leaf module: per-kind capabilities
+// (including which kinds are v2) live in ../custom-registry.ts, derived from
+// this type without a runtime import back into schema.ts.
 export type CustomItemKind =
   | 'pond'
   | 'chasm'
@@ -248,7 +230,24 @@ export type CustomItemKind =
   | 'windZone'
   | 'sign'
   | 'split'
-  | (typeof CUSTOM_V2_ITEM_KINDS)[number];
+  | 'dustDevil'
+  | 'sunPendulum'
+  | 'solarPrism'
+  | 'avalanche'
+  | 'cornice'
+  | 'snowballPatch'
+  | 'starlightDome'
+  | 'sunFlare'
+  | 'rubberStamp'
+  | 'soulTube'
+  | 'hallMonitor'
+  | 'powderZone'
+  | 'screeZone'
+  | 'prop'
+  | 'checkpoint'
+  | 'triggerPad'
+  | 'quipTrigger'
+  | 'gravityZone';
 
 export type CustomItem = (
   | { id: string; kind: 'pond' | 'chasm' | 'lavaPit' | 'quicksand'; x: number; width: number; depth: number; lureText?: string }
@@ -438,20 +437,6 @@ export type CustomItem = (
     }
 ) & { /** Editor-only lock; ignored by simulation and share codes. */ locked?: boolean };
 
-/** Ground-anchored item kinds that may be raised onto platforms via `yOffset`. */
-export const GROUND_Y_OFFSET_KINDS = [
-  'mushroom',
-  'checkpoint',
-  'triggerPad',
-  'quipTrigger',
-  'geyser',
-  'bear',
-  'goat',
-  'chomper',
-  'prop',
-] as const;
-export const GROUND_Y_OFFSET_KIND_SET = new Set<CustomItemKind>(GROUND_Y_OFFSET_KINDS);
-
 export interface CustomStoryDef {
   brief?: string;
   epilogue?: string;
@@ -497,21 +482,6 @@ export interface ValidationIssue {
 
 
 export type CutoutItem = Extract<CustomItem, { kind: 'pond' | 'chasm' | 'lavaPit' | 'quicksand' }>;
-
-const CUTOUT_KINDS = new Set<CustomItemKind>(['pond', 'chasm', 'lavaPit', 'quicksand']);
-const V2_KIND_SET = new Set<CustomItemKind>(CUSTOM_V2_ITEM_KINDS);
-
-export const TRIGGERABLE_ITEM_KINDS = new Set<CustomItemKind>([
-  'movingPlatform',
-  'rotatingSlab',
-  'geyser',
-  'blowhole',
-  'soulTube',
-  'crumbleBridge',
-  'rubberStamp',
-  'sunFlare',
-  'boulderZone',
-]);
 
 /** Return deduplicated trigger-target item IDs in order from `targetIds` then legacy `targetId`. */
 export function getTriggerPadTargets(pad: {
@@ -587,134 +557,4 @@ export function seededRandom(seed: number): () => number {
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
-}
-
-export function isCutout(item: CustomItem): item is CutoutItem {
-  return CUTOUT_KINDS.has(item.kind);
-}
-
-/** Return true if a CustomLevelDoc uses any v2-only fields or item kinds. */
-export function hasV2Features(doc: CustomLevelDoc): boolean {
-  if (doc.version === CUSTOM_LEVEL_V2) return true;
-  if (doc.remixOf) return true;
-  if (doc.look && Object.keys(doc.look).length > 0) return true;
-  if (doc.biomes) return true;
-  if (doc.midground && Object.keys(doc.midground).length > 0) return true;
-  if (doc.rules && Object.keys(doc.rules).length > 0) return true;
-  if (doc.story && Object.keys(doc.story).length > 0) return true;
-  for (const item of doc.items) {
-    if (V2_KIND_SET.has(item.kind)) return true;
-    if (GROUND_Y_OFFSET_KIND_SET.has(item.kind) && 'yOffset' in item && item.yOffset !== undefined) return true;
-    if ('lureText' in item && item.lureText !== undefined && item.lureText.trim().length > 0) return true;
-    if (item.kind === 'lavaVent' && item.triggerOffsetX !== undefined) return true;
-  }
-  return false;
-}
-
-export function itemSpan(item: CustomItem): { x1: number; x2: number } {
-  switch (item.kind) {
-    case 'pond':
-    case 'chasm':
-    case 'lavaPit':
-    case 'quicksand':
-    case 'crumbleBridge':
-    case 'platform':
-    case 'iceZone':
-    case 'windZone':
-    case 'powderZone':
-    case 'screeZone':
-    case 'cornice': {
-      const half = Math.max(0, item.width) / 2;
-      return { x1: item.x - half, x2: item.x + half };
-    }
-    case 'bear':
-    case 'goat':
-    case 'dustDevil':
-    case 'hallMonitor': {
-      const fallback =
-        item.kind === 'bear'
-          ? CUSTOM_ITEM_BOUNDS.patrolHalfWidth.bearDefault
-          : item.kind === 'goat'
-            ? CUSTOM_ITEM_BOUNDS.patrolHalfWidth.goatDefault
-            : item.kind === 'dustDevil'
-              ? CUSTOM_ITEM_BOUNDS.patrolHalfWidth.dustDevilDefault
-              : CUSTOM_ITEM_BOUNDS.patrolHalfWidth.monitorDefault;
-      const half = Math.max(20, item.patrolHalfWidth ?? fallback);
-      return { x1: item.x - half, x2: item.x + half };
-    }
-    case 'boulderZone':
-    case 'snowballZone': {
-      const half = Math.max(80, item.triggerWidth ?? CUSTOM_ITEM_BOUNDS.boulderTriggerWidth.default) / 2;
-      const spawnX = item.x + (item.spawnOffsetX ?? Math.round(half + 80));
-      return {
-        x1: Math.min(item.x - half, spawnX),
-        x2: Math.max(item.x + half, spawnX),
-      };
-    }
-    case 'lavaVent': {
-      const triggerW = item.triggerWidth ?? CUSTOM_ITEM_BOUNDS.lavaVentTriggerWidth.default;
-      const triggerCenter = item.x + (item.triggerOffsetX ?? Math.round(-80 - triggerW / 2));
-      const t1 = triggerCenter - triggerW / 2;
-      const t2 = triggerCenter + triggerW / 2;
-      const targetX = item.x + (item.targetOffsetX ?? CUSTOM_ITEM_BOUNDS.lavaVentTargetOffsetX.default);
-      return {
-        x1: Math.min(item.x, t1, targetX),
-        x2: Math.max(item.x, t2, targetX),
-      };
-    }
-    case 'rotatingSlab': {
-      const half = Math.max(55, item.length / 2);
-      return { x1: item.x - half, x2: item.x + half };
-    }
-    case 'movingPlatform': {
-      const half = Math.max(24, item.width / 2);
-      const lo = Math.min(item.x, item.x + item.dx) - half;
-      const hi = Math.max(item.x, item.x + item.dx) + half;
-      return { x1: lo, x2: hi };
-    }
-    case 'updraft': {
-      const half = Math.max(24, (item.width ?? CUSTOM_ITEM_BOUNDS.updraftWidth.default) / 2);
-      return { x1: item.x - half, x2: item.x + half };
-    }
-    case 'sunPendulum': {
-      const arm = item.armLength ?? CUSTOM_ITEM_BOUNDS.sunPendulumArmLength.default;
-      const bob = item.bobRadius ?? CUSTOM_ITEM_BOUNDS.sunPendulumBobRadius.default;
-      const maxA = item.maxAngle ?? CUSTOM_ITEM_BOUNDS.sunPendulumMaxAngle.default;
-      const reach = Math.sin(Math.min(Math.PI / 2, maxA)) * arm + bob;
-      return { x1: item.x - reach, x2: item.x + reach };
-    }
-    case 'avalanche': {
-      const triggerX = item.x + (item.triggerOffsetX ?? CUSTOM_ITEM_BOUNDS.avalancheTriggerOffsetX.default);
-      const runoutX = item.x + (item.runoutOffsetX ?? CUSTOM_ITEM_BOUNDS.avalancheRunoutOffsetX.default);
-      return { x1: Math.min(item.x, triggerX, runoutX), x2: Math.max(item.x, triggerX, runoutX) };
-    }
-    case 'snowballPatch': {
-      const runoutX = item.x + (item.runoutOffsetX ?? CUSTOM_ITEM_BOUNDS.snowballPatchRunoutOffsetX.default);
-      return { x1: Math.min(item.x, runoutX), x2: Math.max(item.x, runoutX) };
-    }
-    case 'starlightDome': {
-      const r = item.radius ?? CUSTOM_ITEM_BOUNDS.starlightDomeRadius.default;
-      return { x1: item.x - r, x2: item.x + r };
-    }
-    case 'sunFlare': {
-      const hw = item.halfWidth ?? CUSTOM_ITEM_BOUNDS.sunFlareHalfWidth.default;
-      return { x1: item.x - hw, x2: item.x + hw };
-    }
-    case 'rubberStamp': {
-      const hw = (item.width ?? CUSTOM_ITEM_BOUNDS.rubberStampWidth.default) / 2;
-      return { x1: item.x - hw, x2: item.x + hw };
-    }
-    case 'triggerPad': {
-      const hw = (item.width ?? CUSTOM_ITEM_BOUNDS.triggerPadWidth.default) / 2;
-      return { x1: item.x - hw, x2: item.x + hw };
-    }
-    case 'gravityZone': {
-      const hw = Math.max(0, item.width) / 2;
-      return { x1: item.x - hw, x2: item.x + hw };
-    }
-    case 'quipTrigger':
-      return { x1: item.x - 32, x2: item.x + 32 };
-    default:
-      return { x1: item.x, x2: item.x };
-  }
 }

@@ -8,11 +8,8 @@ import {
   type PowerCosmeticSlot,
 } from '../sim/cosmetic-slots';
 import type { GhostSample, Sim, SimEvent } from '../sim/sim';
-import { StormCloud } from '../sim/hazards';
 import { DOUBLE_BOOKING, POWERS } from '../sim/config';
 import type { Gary } from '../sim/gary';
-import { mirage } from '../sim/levels/mt-mirage';
-import { audacity } from '../sim/levels/mt-audacity';
 import { gustStrength, hasGroundColumnPower } from '../sim/powers';
 import { fromX, fromY, toLen, toX, toY } from './coords';
 import { AUDITOR_CRIMSON, COOP_GOLD, COOP_SKY } from './coop-accent';
@@ -34,12 +31,12 @@ import { BiomeMap } from './biomes';
 import { resolveTheme } from './themes';
 import { AmbientLife } from './ambient';
 import {
-  MOUNTAIN_VIEW_KEYS,
-  MOUNTAIN_VIEW_SPECS,
+  getMountainViewEntries,
   type MountainView,
   type MountainViewContext,
   type MountainViewKey,
 } from './mountain-views';
+import type { MountainCameraFrame, MountainPresentation } from './mountain-presentation';
 
 /** What the input layer wants drawn as a preview (gust drag + live cursor reticle). */
 export interface AimPreview {
@@ -154,7 +151,12 @@ export class Renderer {
   private arrivalSim?: Sim;
   private camPunch = 0;
   private camYOffset = 4;
-  private gatePullback = 0;
+  /** Synchronous presentation hooks for the active mountain(s), rebuilt on every setSim. */
+  private activePresentations: MountainPresentation[] = [];
+  /** Latest clamp ratio from presentation frames (frameTrial runs outside the frame hook). */
+  private clampFocusRatio: { min: number; max: number } | null = null;
+  /** Latest suppress-generic-sun-boop flag from presentation frames (onEvents runs outside render). */
+  private suppressGenericSunBoop = false;
   private stormMood = 0;
   private stormSkyTint = new THREE.Color(0x162640);
   private stormFogTint = new THREE.Color(0x4a668a);
@@ -374,6 +376,7 @@ export class Renderer {
       this.resizeObserver.observe(this.canvas);
       this.resizeObserver.observe(this.container);
     }
+    this.refreshActivePresentations(sim);
     this.snapCamera();
   }
 
@@ -462,6 +465,9 @@ export class Renderer {
   private disposeMountainViews(): void {
     this.mountainViewGeneration++;
     this.activeMountainKey = null;
+    this.activePresentations = [];
+    this.clampFocusRatio = null;
+    this.suppressGenericSunBoop = false;
     this.mountainViewLoads.clear();
     for (const [key, view] of this.mountainViews) {
       try {
@@ -562,11 +568,46 @@ export class Renderer {
     }
   }
 
+  /** Synchronously (re)build the active presentation list for `sim` (fresh hook state every setSim). */
+  private refreshActivePresentations(sim: Sim): void {
+    const presentations: MountainPresentation[] = [];
+    for (const [, spec] of getMountainViewEntries()) {
+      if (!spec.isActive(sim) || !spec.createPresentation) continue;
+      presentations.push(spec.createPresentation(sim));
+    }
+    this.activePresentations = presentations;
+    // Prime clamp/sun-boop flags with a zero-dt frame so snapCamera/onEvents have them before the first render.
+    this.collectPresentationFrames(sim, 0, false);
+  }
+
+  /** Query every active presentation's camera frame once, remembering the clamp and sun-boop flags. */
+  private collectPresentationFrames(sim: Sim, dt: number, title: boolean): MountainCameraFrame[] {
+    const ctx = {
+      title,
+      reducedMotion: this.reducedMotion,
+      aspect: this.camera.aspect,
+      screenShake: isScreenShakeEnabled(),
+      camDistOffset: this.camDistOffset,
+    };
+    const frames: MountainCameraFrame[] = [];
+    for (const presentation of this.activePresentations) {
+      const frame = presentation.frameCamera?.(sim, dt, ctx);
+      if (frame) frames.push(frame);
+    }
+    this.clampFocusRatio = frames.find((frame) => frame.clampFocusRatio)?.clampFocusRatio ?? null;
+    this.suppressGenericSunBoop = frames.some((frame) => frame.suppressGenericSunBoop);
+    return frames;
+  }
+
   private mountainKeyFor(sim: Sim): MountainViewKey | null {
-    for (const key of MOUNTAIN_VIEW_KEYS) {
-      if (MOUNTAIN_VIEW_SPECS[key].isActive(sim)) return key;
+    for (const [key, spec] of getMountainViewEntries()) {
+      if (spec.isActive(sim)) return key;
     }
     return null;
+  }
+
+  private mountainSpecFor(key: MountainViewKey) {
+    return getMountainViewEntries().find(([candidate]) => candidate === key)?.[1];
   }
 
   /** Lazily load and instantiate the active mountain's set-piece 3D view on demand. */
@@ -587,10 +628,12 @@ export class Renderer {
     if (!key || this.mountainViews.has(key)) return Promise.resolve();
     const pending = this.mountainViewLoads.get(key);
     if (pending) return pending;
+    const spec = this.mountainSpecFor(key);
+    if (!spec) return Promise.resolve();
     const generation = this.mountainViewGeneration;
     let promise!: Promise<void>;
     promise = (async () => {
-      const view = await MOUNTAIN_VIEW_SPECS[key].load(this.scene);
+      const view = await spec.load(this.scene);
       if (this.disposed || generation !== this.mountainViewGeneration || this.activeMountainKey !== key) {
         view.dispose?.();
         return;
@@ -679,6 +722,7 @@ export class Renderer {
   setSim(sim: Sim) {
     this.arrivalSim = undefined;
     this.sim = sim;
+    this.refreshActivePresentations(sim);
     this.sunView.setTargetKind(sim.summitTarget);
     void this.ensureMountainView(sim);
     const biomes = new BiomeMap(sim.level.biomes, sim.level.visualTheme, sim.level.themeOverrides);
@@ -833,6 +877,7 @@ export class Renderer {
     // Stage 1: bind sim, biomes, and sky/lighting range, and kick off lazy set-piece view import in parallel.
     this.arrivalSim = undefined;
     this.sim = sim;
+    this.refreshActivePresentations(sim);
     this.sunView.setTargetKind(sim.summitTarget);
     const viewPromise = this.ensureMountainView(sim);
     const biomes = new BiomeMap(sim.level.biomes, sim.level.visualTheme, sim.level.themeOverrides);
@@ -998,30 +1043,38 @@ export class Renderer {
   garyHeadScreen(slot: 1 | 2 = 1) {
     if (slot === 2 && this.gary2 && this.sim.gary2) {
       const head = this.gary2.headWorld(this.headVec);
-      const r2 = this.sim.winter?.riderFor(2);
-      if (r2?.ride && this.sim.gary2.alive) {
-        const clearance = r2.ride === 'ball' ? r2.radius / 40 + .32 : 1.65;
+      const clearance = this.presentationHeadClearance(slot);
+      if (clearance !== null) {
         head.y = Math.max(head.y, this.gary2.rig.root.position.y + clearance);
       }
       return this.project(head);
     }
     const head = this.gary.headWorld(this.headVec);
-    const w = this.sim.winter;
     // Keep speech clear of the skis even when the skier is upside down.
-    if (w?.ride && this.sim.gary.alive) {
-      const clearance = w.ride === 'ball' ? w.radius / 40 + .32 : 1.65;
+    const clearance = this.presentationHeadClearance(slot);
+    if (clearance !== null) {
       head.y = Math.max(head.y, this.gary.rig.root.position.y + clearance);
     }
     return this.project(head);
+  }
+
+  private presentationHeadClearance(slot: 1 | 2): number | null {
+    for (const presentation of this.activePresentations) {
+      const clearance = presentation.headClearance?.(this.sim, slot);
+      if (clearance !== null && clearance !== undefined) return clearance;
+    }
+    return null;
   }
 
   onEvents(events: SimEvent[]) {
     // A distant checkpoint would otherwise be offscreen for most of the resurrection beam.
     // In Double Booking, each Gary respawns independently so never yank the shared camera!
     if (!this.sim.doubleBooking && events.some(event => event.type === 'respawn')) this.snapCamera();
+    const auroraSky = resolveTheme(this.sim.level.visualTheme, this.sim.level.themeOverrides).auroraSky;
+    const suppressSunBoop = this.sim.customSummitFinale || this.suppressGenericSunBoop;
     for (const event of events) {
       if (event.type === 'sunBoop') {
-        if (!this.sim.audacity) {
+        if (!suppressSunBoop) {
           if (event.style === 'sunBonk') {
             this.sunView.triggerBoop(event.style, 0, toX(event.x), toY(event.y));
           } else {
@@ -1032,10 +1085,10 @@ export class Renderer {
               toX(event.x) + direction * offset.x, toY(event.y) + offset.y);
           }
         }
-        if (event.style !== 'sunBonk' && resolveTheme(this.sim.level.visualTheme, this.sim.level.themeOverrides).auroraSky) {
+        if (event.style !== 'sunBonk' && auroraSky) {
           this.panorama.triggerAuroraFlare();
         }
-        if (!this.reducedMotion && !this.sim.audacity && event.style !== 'sunBonk') {
+        if (!this.reducedMotion && !suppressSunBoop && event.style !== 'sunBonk') {
           this.camPunch = Math.max(
             this.camPunch,
             event.style === 'superBoop' ? 0.36 : event.style === 'cosmicDunk' ? 0.47 : 0.32,
@@ -1048,31 +1101,15 @@ export class Renderer {
         if (event.type === 'clutchSave') this.camPunch = Math.max(this.camPunch, 0.85);
         else if (event.type === 'synergy') this.camPunch = Math.max(this.camPunch, 0.55);
         else if (event.type === 'alleyOop') this.camPunch = Math.max(this.camPunch, 0.45);
-        else if (event.type === 'audacityBeat') {
-          if (event.kind === 'finaleMoonRise') {
-            this.panorama.triggerAuroraFlare();
-          } else if (event.kind === 'finaleCaseClosed') {
-            this.camPunch = Math.max(this.camPunch, 0.65);
-          } else if (event.kind === 'auditorVoid') {
-            this.camPunch = Math.max(this.camPunch, 0.55);
-          }
-        }
         else if (event.type === 'win') this.camPunch = Math.max(this.camPunch, 1.4);
-        else if (event.type === 'resortBeat') {
-          if (event.kind === 'hutSmash') this.camPunch = Math.max(this.camPunch, 0.65);
-          else if (event.kind === 'chairSnap') this.camPunch = Math.max(this.camPunch, 1.1);
-          else if (event.kind === 'avalancheRockDrop') this.camPunch = Math.max(this.camPunch, 0.58);
-          else if (event.kind === 'avalancheStart') this.camPunch = Math.max(this.camPunch, 0.95);
-          else if (event.kind === 'avalancheRunout') this.camPunch = Math.max(this.camPunch, 0.78);
-          else if (event.kind === 'bridgeLaunch') this.camPunch = Math.max(this.camPunch, 0.6);
-          else if (event.kind === 'flipStomp') this.camPunch = Math.max(this.camPunch, 0.48);
-          else if (event.kind === 'finishGate') {
-            this.camPunch = Math.max(this.camPunch, 0.9);
-            this.gatePullback = 1.9;
-            if (resolveTheme(this.sim.level.visualTheme, this.sim.level.themeOverrides).auroraSky) this.panorama.triggerAuroraFlare();
-          }
-        }
       }
+    }
+    // Per-mountain event punches / aurora triggers (presentations own their reduced-motion guards).
+    for (const presentation of this.activePresentations) {
+      const result = presentation.onEvents?.(this.sim, events, { reducedMotion: this.reducedMotion, auroraSky });
+      if (!result) continue;
+      if (result.camPunch !== undefined) this.camPunch = Math.max(this.camPunch, result.camPunch);
+      if (result.triggerAurora) this.panorama.triggerAuroraFlare();
     }
     const flushed = this.world.onEvents(events);
     if (flushed) this.onBirdFlush?.(flushed.x, flushed.y);
@@ -1106,23 +1143,24 @@ export class Renderer {
     let bias = 0;
     // Hazard-aware vertical framing so overhead storm clouds and chasm coins/spikes stay inside HUD-safe bounds.
     const nearStorm = this.sim.level.storms.some((s) => Math.abs(g.x - s.x) < 260);
+    let presentedBias: number | undefined;
+    let lockZero = false;
+    for (const presentation of this.activePresentations) {
+      const result = presentation.lookAheadY?.(this.sim, this.reducedMotion);
+      if (!result) continue;
+      if (result.lockZero) lockZero = true;
+      if (presentedBias === undefined && result.bias !== undefined) presentedBias = result.bias;
+    }
     if (nearStorm) {
       bias = 1.2;
-    } else if (this.sim.mirage) {
-      // Frame the upper bulb before Gary reaches the chute.
-      const distance = Math.abs(g.x - mirage.hourglass.spoutX + 125);
-      bias = 2.15 * (1 - THREE.MathUtils.smoothstep(distance, 260, 610));
-    } else if (this.sim.audacity?.spire) {
-      // Vertical Archive Spire framing: look up toward the next filing-cabinet tier & tube exits!
-      bias = 2.4;
+    } else if (presentedBias !== undefined) {
+      bias = presentedBias;
     } else if (this.sim.level.chasms.some((c) => g.x > c.x1 - 240 && g.x < c.x2 + 60)) {
       bias = -0.95;
     }
     if (this.reducedMotion) return bias;
-    // Keep the camera poised at the floating deck rim when Gary falls into a bottomless Mt. Audacity sky void.
-    if (this.sim.audacity && audacity.voids.some((v) => g.x > v.x1 - 24 && g.x < v.x2 + 24 && g.y > v.deckY - 12)) {
-      return 0;
-    }
+    // A presentation can lock the bias to zero (e.g. poised at a floating deck rim over a sky void).
+    if (lockZero) return 0;
     const vy = g.body.velocity.y;
     // Sim y is down, Three.js y is up: falling fast looks downward (-y) to frame the landing, rising looks slightly up.
     if (vy > 3.2) return Math.min(bias, -Math.min(2.1, ((vy - 3.2) / 8) * 2.1));
@@ -1131,16 +1169,17 @@ export class Renderer {
   }
 
   private frameTrial(target: THREE.Vector3, focusX = toX(this.sim.focus.x)) {
-    if (!this.sim.winter) return;
+    const ratio = this.clampFocusRatio;
+    if (!ratio) return;
     const dist = CAM_DIST + this.camDistOffset;
     const halfWidth = dist * Math.tan(THREE.MathUtils.degToRad(FOV / 2)) * this.camera.aspect;
-    target.x = THREE.MathUtils.clamp(target.x, focusX - halfWidth * 0.45, focusX + halfWidth * 0.5);
+    target.x = THREE.MathUtils.clamp(target.x, focusX + halfWidth * ratio.min, focusX + halfWidth * ratio.max);
   }
 
   private voidRimFloorY(simX: number): number | null {
-    if (!this.sim.audacity) return null;
-    for (const v of audacity.voids) {
-      if (simX >= v.x1 - 45 && simX <= v.x2 + 45) return toY(v.deckY + 70);
+    for (const presentation of this.activePresentations) {
+      const floorY = presentation.voidRimFloorY?.(this.sim, simX);
+      if (floorY !== null && floorY !== undefined) return floorY;
     }
     return null;
   }
@@ -1202,8 +1241,8 @@ export class Renderer {
     this.camDistOffset = 0;
     this.camPunch = 0;
     this.camYOffset = 4;
-    this.gatePullback = 0;
     this.stormMood = 0;
+    for (const presentation of this.activePresentations) presentation.reset?.();
     this.desiredTarget(this.camTarget);
     this.frameTrial(this.camTarget);
   }
@@ -1271,10 +1310,12 @@ export class Renderer {
     const speed = gary.alive && (gary.body.velocity.x > 0 || airborne)
       ? Math.hypot(gary.body.velocity.x, gary.body.velocity.y)
       : 0;
-    const prep = !title && !sim.audacity && !this.reducedMotion ? sim.summitPreparation ?? 0 : 0;
-    const portraitRoom = !title && sim.won && !sim.audacity
+    const frames = this.collectPresentationFrames(sim, dt, title);
+    const suppressSummitFraming = frames.some((frame) => frame.suppressGenericSummitFraming);
+    const prep = !title && !suppressSummitFraming && !this.reducedMotion ? sim.summitPreparation ?? 0 : 0;
+    const portraitRoom = !title && sim.won && !suppressSummitFraming
       ? 3.1 * (1 - THREE.MathUtils.smoothstep(this.camera.aspect, 0.55, 1.05)) : 0;
-    const superRoom = !title && !sim.audacity && !this.reducedMotion && sim.summitBoopStyle === 'superBoop'
+    const superRoom = !title && !suppressSummitFraming && !this.reducedMotion && sim.summitBoopStyle === 'superBoop'
       ? 1.15 * (1 - THREE.MathUtils.smoothstep(sim.now - (sim.summitBoopAt ?? 0), 380, 1430)) : 0;
     const wantDist = !title && sim.won
       ? this.reducedMotion
@@ -1283,59 +1324,7 @@ export class Renderer {
       : !title && !this.reducedMotion
         ? Math.min(1, Math.max(0, (speed - 2.4) / 7.0)) * 3.4
         : 0;
-    this.gatePullback = Math.max(0, this.gatePullback - dt);
-    const ballR1 = sim.winter?.riderFor(1).ride === 'ball' ? sim.winter.riderFor(1).radius : 0;
-    const ballR2 = sim.doubleBooking && sim.winter?.riderFor(2).ride === 'ball' ? sim.winter.riderFor(2).radius : 0;
-    const maxBallR = Math.max(ballR1, ballR2);
-    const ballPullback = !title && !this.reducedMotion && maxBallR > 0
-      ? Math.min(8, Math.max(0, (maxBallR - 35) / 14))
-      : 0;
-    const gateZoom = !title && !this.reducedMotion && this.gatePullback > 0
-      ? 6 * Math.sin(Math.min(1, this.gatePullback / 1.9) * Math.PI * 0.5)
-      : 0;
-    const wave = sim.winter?.wave;
-    const telegraphing = !title && !this.reducedMotion && wave?.state === 'telegraph';
-    const avZoom = telegraphing
-      ? 4.2 + 3.0 * wave.telegraphProgress
-      : 0;
-    const winterPullback = !title && !this.reducedMotion && sim.winter
-      ? (sim.winter.chase ? 10 : sim.winter.crossing ? 6 : 0) + ballPullback + gateZoom + avZoom
-      : 0;
-    const nearLookout = !title && !this.reducedMotion && !!sim.blunder && gary.x > 9480 && gary.x < 10220;
-    const blunderPullback = !title && !this.reducedMotion && sim.blunder
-      ? (sim.blunder.chase ? 7.5 : sim.blunder.crossing ? 5.5 : 0) + (nearLookout ? 4.8 : 0)
-      : 0;
-    const sizzlePullback = !title && !this.reducedMotion && sim.sizzle
-      ? (sim.sizzle.climax ? 6.2 : sim.sizzle.crossing ? 4.8 : 0)
-      : 0;
-    const miragePullback = !title && !this.reducedMotion && sim.mirage
-      ? (sim.mirage.climax ? 7.4 : sim.mirage.templeGallery ? 5.8 : 0)
-      : 0;
-    const audacityFinalePhase = !title && sim.won && sim.audacity ? sim.audacity.sun.porchPhase : 'none';
-    const audacityMoonEase = !title && sim.won && sim.audacity
-      ? 1 - Math.pow(1 - sim.audacity.sun.moonProgress, 2)
-      : 0;
-    const audacityCaseClosedEase = !title && sim.won && sim.audacity
-      ? Math.min(1, sim.audacity.sun.caseClosedProgress ?? 0)
-      : 0;
-    // 3D Cinemascope Finale choreography:
-    // - brace/blush/beaming: subtle intimate zoom-in on Gary + Nervous Sun high-five
-    // - caseClosed: widen cleanly to frame Gary + Sun + off-duty Auditor & golden CASE CLOSED seal
-    // - moonSpot: wide hero vista + gentle upward-right tilt framing Gary, porch, rising Moon, aurora & fireworks!
-    const audacityFinalePullback = !title && sim.won && sim.audacity
-      ? audacityFinalePhase === 'moonSpot'
-        ? 9.2 + audacityMoonEase * 3.1
-        : audacityFinalePhase === 'caseClosed'
-          ? 6.4 + audacityCaseClosedEase * 0.8
-          : 3.1
-      : 0;
-    const audacityPullback = !title && sim.audacity
-      ? sim.won
-        ? audacityFinalePullback
-        : !this.reducedMotion
-          ? (sim.audacity.climax ? 6.4 : sim.audacity.spire ? 6.8 : sim.audacity.crossing ? 4.5 : sim.gary.x < 3100 ? 3.6 : 0)
-          : 0
-      : 0;
+    const mountainPullback = frames.reduce((sum, frame) => sum + (frame.distOffset ?? 0), 0);
     const doubleBookingPullback = !title && sim.doubleBooking && sim.gary2
       ? (() => {
           const p1 = voidAnchor(sim.gary) ?? sim.ragdoll?.pelvis ?? sim.gary;
@@ -1346,44 +1335,18 @@ export class Renderer {
           return Math.min(DOUBLE_BOOKING.maxCamPullback, spanNorm * DOUBLE_BOOKING.maxCamPullback);
         })()
       : 0;
-    const summitFraming = portraitRoom + superRoom - 0.48 * THREE.MathUtils.smoothstep(prep, 0.63, 0.97);
-    this.camDistOffset += (wantDist + summitFraming + winterPullback + blunderPullback + sizzlePullback + miragePullback + audacityPullback + doubleBookingPullback - this.camDistOffset) * (1 - Math.exp(-dt * 2.4));
+    const summitFraming = suppressSummitFraming
+      ? 0
+      : portraitRoom + superRoom - 0.48 * THREE.MathUtils.smoothstep(prep, 0.63, 0.97);
+    this.camDistOffset += (wantDist + summitFraming + mountainPullback + doubleBookingPullback - this.camDistOffset) * (1 - Math.exp(-dt * 2.4));
     this.camPunch = Math.max(0, this.camPunch - dt * 4.5);
-    const wantCamYOffset = !title && sim.won && sim.audacity && audacityFinalePhase === 'moonSpot'
-      ? 4 - audacityMoonEase * 2.1
-      : 4;
+    const wantCamYOffset = frames.find((frame) => frame.camYOffset !== undefined)?.camYOffset ?? 4;
     this.camYOffset += (wantCamYOffset - this.camYOffset) * (1 - Math.exp(-dt * 2.2));
 
     // Camera follow, slightly above and looking a touch down: the 2.5D diorama look.
     const want = this.desiredTarget(this.wantVec, !title);
-    if (audacityPullback && !sim.won && gary.x < 3100) {
-      // Leave room for the admissions crest above the crusher.
-      want.y += 1.35 * (1 - THREE.MathUtils.smoothstep(gary.x, 2680, 3100));
-    } else if (!title && sim.won && sim.audacity) {
-      if (audacityFinalePhase === 'moonSpot') {
-        // Tilt gently upward-right to hero-frame the rising Crescent Moon, aurora, and fireworks while keeping Gary in frame!
-        want.x += -0.6 + audacityMoonEase * 3.6;
-        want.y += 1.2 + audacityMoonEase * 3.3;
-      } else if (audacityFinalePhase === 'caseClosed') {
-        // Widen slightly left to showcase Gary + Nervous Sun + off-duty Auditor with golden CASE CLOSED seal!
-        want.x += -0.9;
-        want.y += 1.15;
-      } else {
-        // Intimate framing for the porch high-five & beaming star shower.
-        want.x += 0.45;
-        want.y += 0.85;
-      }
-    }
-    if (winterPullback && sim.winter) {
-      if (sim.winter.chase) want.x -= Math.min(5.5, this.camera.aspect * 3);
-      else if (telegraphing) want.x -= Math.min(6.2, this.camera.aspect * 3.4);
-      if (sim.winter.crossing && sim.winter.ride !== 'chair') want.y -= 1.65;
-      if (gateZoom > 0) want.y += gateZoom * 0.25;
-    }
-    if (nearLookout) {
-      want.y += 1.65;
-      want.x += 0.9;
-    }
+    want.x += frames.reduce((sum, frame) => sum + (frame.wantX ?? 0), 0);
+    want.y += frames.reduce((sum, frame) => sum + (frame.wantY ?? 0), 0);
     // Leave enough space behind Gary to see the station. Controls are live
     // throughout, and later attempts use the standard camera follow.
     if (!title && !sim.level.baseCampSign && sim.mode !== 'sprint' && !sim.won && !sim.ragdoll) {
@@ -1398,7 +1361,7 @@ export class Renderer {
         else {
           const ease = 1 - THREE.MathUtils.smoothstep(sim.now, 100, 1650);
           want.x -= ease * 1.35;
-          want.y += ease * (sim.blunder ? 1.9 : sim.winter ? 1.45 : 1.1);
+          want.y += ease * (frames.find((frame) => frame.arrivalY !== undefined)?.arrivalY ?? 1.1);
           if (sim.now < 100) this.camTarget.copy(want);
         }
       }
@@ -1412,15 +1375,7 @@ export class Renderer {
     this.frameTrial(this.camTarget, focusX);
     this.ambient.update(this.camTarget, dt, this.t, sim.wind);
     const shake = this.fx.shake;
-    let rumble = 0;
-    if (!title && !this.reducedMotion && isScreenShakeEnabled() && wave) {
-      if (wave.state === 'telegraph') {
-        rumble = 0.025 + wave.telegraphProgress * 0.075;
-      } else if (wave.state === 'flowing' && sim.winter?.chase) {
-        const dist = Math.max(0, gary.x - wave.frontX);
-        rumble = 0.13 * Math.max(0, 1 - dist / 650);
-      }
-    }
+    const rumble = frames.reduce((max, frame) => Math.max(max, frame.rumble ?? 0), 0);
     const sx = (shake ? (Math.random() - 0.5) * shake : 0) + rumble * Math.sin(this.t * 47);
     const sy = (shake ? (Math.random() - 0.5) * shake : 0) + rumble * Math.cos(this.t * 53) * 0.7;
     this.camera.position.set(
@@ -1429,9 +1384,9 @@ export class Renderer {
       CAM_DIST + this.camDistOffset - this.camPunch,
     );
     this.camera.lookAt(this.camTarget.x + sx, this.camTarget.y + sy, 0);
-    // Keep the generic far-sky sun hidden through Mt. Audacity's Act 4 & Summit so the actual 3D Nervous Sun stars in the finale.
-    const showSummitSun = !title && sim.won && !sim.audacity;
-    this.sunView.setHidden(!title && Boolean(sim.audacity && (sim.audacity.climax || sim.won)));
+    // Keep the generic far-sky sun hidden while a presentation says to hide it (e.g. a Nervous Sun finale).
+    const showSummitSun = !title && sim.won && !suppressSummitFraming;
+    this.sunView.setHidden(!title && frames.some((frame) => frame.hideSkySun));
     this.sunView.setSummitMode(showSummitSun);
     this.applyAtmosphere(dt, showSummitSun ? sim : undefined);
 
@@ -1472,13 +1427,14 @@ export class Renderer {
   /** Time of day for wherever the camera is on the climb: sky, fog, light, clouds and the sun. */
   private applyAtmosphere(dt: number, summit?: Sim) {
     const a = this.atmo.sample(fromX(this.camTarget.x), this.sprintSunset());
-    const sunnyStorm =
-      !!this.sim.level.sunny &&
-      this.sim.hazards.some(
-        (h) => h instanceof StormCloud && h.alluring(this.sim.now) && Math.abs(this.sim.gary.x - h.x) < 280,
-      );
-    const avTelegraphMood = this.sim.winter?.wave?.state === 'telegraph' ? 0.25 + 0.48 * this.sim.winter.wave.telegraphProgress : 0;
-    const wantStorm = this.sim.winter?.chase || this.sim.blunder?.chase ? 1 : Math.max(avTelegraphMood, sunnyStorm ? 0.55 : 0);
+    let wantStorm = 0;
+    let tintSunGlow = false;
+    for (const presentation of this.activePresentations) {
+      const mood = presentation.stormMood?.(this.sim);
+      if (!mood) continue;
+      wantStorm = Math.max(wantStorm, mood.level);
+      if (mood.tintSunGlow) tintSunGlow = true;
+    }
     this.stormMood += (wantStorm - this.stormMood) * (1 - Math.exp(-dt * (wantStorm ? 1.8 : 1.1)));
     const sm = this.stormMood;
     if (sm > 0.01) {
@@ -1486,7 +1442,7 @@ export class Renderer {
       a.skyMid.lerp(this.stormSkyTint, sm * 0.16);
       a.fog.lerp(this.stormFogTint, sm * 0.28);
       a.lightIntensity *= 1 - sm * 0.18;
-      if (this.sim.level.sunny) a.sunGlow.lerp(this.stormFogTint, sm * 0.42);
+      if (tintSunGlow) a.sunGlow.lerp(this.stormFogTint, sm * 0.42);
     }
     this.sky.paint(a.skyTop, a.skyMid, a.skyHorizon, a.sunGlow, a.sun.x, a.sun.y);
     this.panorama.update(

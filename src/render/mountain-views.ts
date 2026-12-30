@@ -1,12 +1,25 @@
 // Lazy render-side set-piece views for each mountain director. Every view is loaded through a dynamic
 // import so Vite keeps each mountain's set pieces in its own chunk until that mountain is played.
+// Synchronous camera/weather presentation hooks live in `mountain-presentation.ts` (no heavy view imports).
 
 import type { Scene } from 'three';
-import type { MountainDirectorKey } from '../sim/mountains';
+import type { BuiltInMountainDirectorKey, MountainDirectorKey } from '../sim/mountains';
 import type { Sim } from '../sim/sim';
 import type { GaryRig } from './gary-model';
+import {
+  createAudacityPresentation,
+  createBlunderPresentation,
+  createMiragePresentation,
+  createSizzlePresentation,
+  createSunnyPresentation,
+  createWinterPresentation,
+  type MountainPresentation,
+} from './mountain-presentation';
 
 export type MountainViewKey = MountainDirectorKey;
+
+/** The six built-in mountain view keys, in renderer lookup priority order. */
+export type BuiltInMountainViewKey = BuiltInMountainDirectorKey;
 
 /** Per-frame state shared by the active mountain's set-piece view. */
 export interface MountainViewContext {
@@ -31,10 +44,12 @@ export interface MountainViewSpec {
   isActive(sim: Sim): boolean;
   /** Lazily import and mount this mountain's set-piece view. */
   load(scene: Scene): Promise<MountainView>;
+  /** Build this mountain's synchronous presentation hooks for `sim`, when it has any. */
+  createPresentation?(sim: Sim): MountainPresentation;
 }
 
 /** View lookup order matches the legacy renderer priority: sunny, blunder, winter, sizzle, mirage, audacity. */
-export const MOUNTAIN_VIEW_KEYS: readonly MountainViewKey[] = [
+export const MOUNTAIN_VIEW_KEYS: readonly BuiltInMountainViewKey[] = [
   'sunny',
   'blunder',
   'winter',
@@ -43,9 +58,10 @@ export const MOUNTAIN_VIEW_KEYS: readonly MountainViewKey[] = [
   'audacity',
 ];
 
-export const MOUNTAIN_VIEW_SPECS: Readonly<Record<MountainViewKey, MountainViewSpec>> = {
+export const MOUNTAIN_VIEW_SPECS: Readonly<Record<BuiltInMountainViewKey, MountainViewSpec>> = {
   sunny: {
-    isActive: (sim) => Boolean(sim.sunny),
+    isActive: (sim) => Boolean(sim.getDirector('sunny')),
+    createPresentation: createSunnyPresentation,
     async load(scene) {
       const { SunnyView } = await import('./sunny-view');
       const view = new SunnyView(scene);
@@ -58,7 +74,8 @@ export const MOUNTAIN_VIEW_SPECS: Readonly<Record<MountainViewKey, MountainViewS
     },
   },
   blunder: {
-    isActive: (sim) => Boolean(sim.blunder),
+    isActive: (sim) => Boolean(sim.getDirector('blunder')),
+    createPresentation: createBlunderPresentation,
     async load(scene) {
       const { BlunderView } = await import('./blunder-view');
       const view = new BlunderView(scene);
@@ -71,7 +88,8 @@ export const MOUNTAIN_VIEW_SPECS: Readonly<Record<MountainViewKey, MountainViewS
     },
   },
   winter: {
-    isActive: (sim) => Boolean(sim.winter),
+    isActive: (sim) => Boolean(sim.getDirector('winter')),
+    createPresentation: createWinterPresentation,
     async load(scene) {
       const { WinterView } = await import('./winter-view');
       const view = new WinterView(scene);
@@ -84,7 +102,8 @@ export const MOUNTAIN_VIEW_SPECS: Readonly<Record<MountainViewKey, MountainViewS
     },
   },
   sizzle: {
-    isActive: (sim) => Boolean(sim.sizzle),
+    isActive: (sim) => Boolean(sim.getDirector('sizzle')),
+    createPresentation: createSizzlePresentation,
     async load(scene) {
       const { SizzleView } = await import('./sizzle-view');
       const view = new SizzleView(scene);
@@ -97,7 +116,8 @@ export const MOUNTAIN_VIEW_SPECS: Readonly<Record<MountainViewKey, MountainViewS
     },
   },
   mirage: {
-    isActive: (sim) => Boolean(sim.mirage),
+    isActive: (sim) => Boolean(sim.getDirector('mirage')),
+    createPresentation: createMiragePresentation,
     async load(scene) {
       const { MirageView } = await import('./mirage-view');
       const view = new MirageView(scene);
@@ -110,7 +130,8 @@ export const MOUNTAIN_VIEW_SPECS: Readonly<Record<MountainViewKey, MountainViewS
     },
   },
   audacity: {
-    isActive: (sim) => Boolean(sim.audacity),
+    isActive: (sim) => Boolean(sim.getDirector('audacity')),
+    createPresentation: createAudacityPresentation,
     async load(scene) {
       const { AudacityView } = await import('./audacity-view');
       const view = new AudacityView(scene);
@@ -123,3 +144,24 @@ export const MOUNTAIN_VIEW_SPECS: Readonly<Record<MountainViewKey, MountainViewS
     },
   },
 };
+
+const registeredViews = new Map<MountainViewKey, MountainViewSpec>(
+  MOUNTAIN_VIEW_KEYS.map((key) => [key, MOUNTAIN_VIEW_SPECS[key]]),
+);
+
+/** Every registered view spec in lookup priority order: built-ins first, then custom registrations. */
+export function getMountainViewEntries(): readonly (readonly [MountainViewKey, MountainViewSpec])[] {
+  return [...registeredViews.entries()];
+}
+
+/** Register an expansion mountain view; returns an idempotent unregister function. */
+export function registerMountainView(key: MountainViewKey, spec: MountainViewSpec): () => void {
+  if (registeredViews.has(key)) throw new Error(`Mountain view already registered: ${key}`);
+  registeredViews.set(key, spec);
+  let registered = true;
+  return () => {
+    if (!registered) return;
+    registered = false;
+    if (registeredViews.get(key) === spec) registeredViews.delete(key);
+  };
+}

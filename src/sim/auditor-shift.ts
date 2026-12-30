@@ -1,10 +1,12 @@
-import { AUDITOR_SHIFT, POWERS } from './config';
+import { AUDITOR_SHIFT, POWERS, TICK_MS } from './config';
 import type { PlayerSlot } from './coop';
 import type { Gary } from './gary';
 import { nextHazardId, type Ctx, type Hazard, type NoticeSteering, type ObsessSteering } from './hazards/hazard';
 import { resolveSprintSplits, type LevelDef, type Pt } from './level';
 import { LINES } from './lines';
-import type { PowerKind } from './powers';
+import type { GameModeDriver, ModeCapabilities, ModeHost } from './game-mode';
+import { findSafeWarpX } from './safe-ground';
+import type { PowerGesture, PowerKind } from './powers';
 
 /** How far the Guardian must escort Gary in each round of The Auditor's Shift. */
 export type ShiftLength = 'full' | 'quick';
@@ -342,4 +344,209 @@ export function createAuditorShiftRuntime(
     stats: createAuditorStats(),
     bestX: level.start.x,
   };
+}
+
+export class AuditorModeDriver implements GameModeDriver {
+  readonly id = 'auditor';
+  readonly auditorShift: AuditorShiftConfig;
+  readonly auditor: AuditorShiftRuntime;
+
+  constructor(
+    private readonly host: ModeHost,
+    config: AuditorShiftConfig,
+    private readonly level: LevelDef,
+    readonly capabilities: Readonly<ModeCapabilities>,
+  ) {
+    this.auditorShift = { ...config };
+    this.auditor = createAuditorShiftRuntime(config, level);
+  }
+
+  get goalX(): number { return this.auditor.goalX; }
+  get isQuickShiftGoal(): boolean { return this.goalX < this.level.summitX; }
+  get roundEnded(): boolean { return this.auditor.roundEnded; }
+  get endedAt(): number | null { return this.auditor.roundEndedAt; }
+  get guardianActor(): PlayerSlot { return this.auditorShift.guardianActor; }
+  get lastGuardianPower(): PowerKind | null { return this.auditor.lastGuardianPower; }
+
+  onStartAt(x: number): void { this.auditor.bestX = Math.max(this.auditor.bestX, x); }
+
+  /** Cast one of the Auditor's three sabotage abilities (Crosswind, FREE HUGS Lure Sign, Form 27B). */
+  castAuditor(ability: AuditorAbilityKind, gesture: PowerGesture, actor?: PlayerSlot): boolean {
+    const sim = this.host.sim;
+    const a = this.auditor;
+    if (a.roundEnded || sim.won) return false;
+    const caller: PlayerSlot = actor ?? a.config.auditorActor;
+    if (caller !== a.config.auditorActor) return false;
+    if (!sim.gary.alive) return false;
+
+    const now = sim.now;
+    if (now < a.spawnGraceUntil) {
+      sim.events.push({ type: 'denied', auditor: true, actor: caller });
+      return false;
+    }
+
+    switch (ability) {
+      case 'crosswind': {
+        if (gesture.kind !== 'drag') return false;
+        const dx = gesture.x1 - gesture.x0;
+        const dy = gesture.y1 - gesture.y0;
+        const len = Math.hypot(dx, dy);
+        if (len < 12 || now - a.lastCrosswindAt < AUDITOR_SHIFT.crosswindCooldownMs) return false;
+        const cost = AUDITOR_SHIFT.crosswindCost;
+        if (a.budget < cost) {
+          sim.events.push({ type: 'denied', auditor: true, actor: caller });
+          return false;
+        }
+        a.budget -= cost;
+        a.lastCrosswindAt = now;
+        a.stats.crosswinds++;
+        a.stats.budgetSpent += cost;
+        const strength = auditorCrosswindStrength(len);
+        this.host.auditorCrosswind(gesture.x0, gesture.y0, dx / len, dy / len, strength, caller);
+        return true;
+      }
+      case 'lure': {
+        if (gesture.kind !== 'spot') return false;
+        const cost = AUDITOR_SHIFT.lureCost;
+        if (a.budget < cost) {
+          sim.events.push({ type: 'denied', auditor: true, actor: caller });
+          return false;
+        }
+        a.budget -= cost;
+        a.stats.lures++;
+        a.stats.budgetSpent += cost;
+        if (a.lureSign) {
+          a.lureSign.discard();
+          a.lureSign = null;
+        }
+        const minLureX = sim.level.start.x + 24;
+        const maxLureX = Math.max(minLureX, Math.min(a.goalX, sim.level.summitX) - 24);
+        const safeX = findSafeWarpX(sim.level, gesture.x, minLureX, maxLureX);
+        const y = sim.terrain.heightAt(safeX);
+        const sign = new AuditorLureSign(this.host.hazardContext, safeX, y, now, now + AUDITOR_SHIFT.lureDurationMs, caller);
+        a.lureSign = sign;
+        sim.addHazard(sign);
+        sim.emit({ type: 'auditorLure', x: safeX, y, kind: 'place', actor: caller });
+        return true;
+      }
+      case 'form27b': {
+        if (now < a.form27BCooldownUntil) {
+          sim.events.push({ type: 'denied', auditor: true, actor: caller });
+          return false;
+        }
+        const cost = AUDITOR_SHIFT.form27BCost;
+        if (a.budget < cost) {
+          sim.events.push({ type: 'denied', auditor: true, actor: caller });
+          return false;
+        }
+        const fallbackSpot = sim.powers.loadout.find((k) => k !== 'gust') ?? 'gust';
+        const targetPower: PowerKind =
+          a.lastGuardianPower && sim.powers.loadout.includes(a.lastGuardianPower)
+            ? a.lastGuardianPower
+            : fallbackSpot;
+        a.budget -= cost;
+        a.stats.form27bs++;
+        a.stats.budgetSpent += cost;
+        const until = now + AUDITOR_SHIFT.form27BDurationMs;
+        a.form27BCooldownUntil = now + AUDITOR_SHIFT.form27BCooldownMs;
+        a.form27BJammed = { kind: targetPower, until };
+        sim.powers.jam(targetPower, until);
+        sim.emit({ type: 'auditorForm27B', power: targetPower, until, x: sim.gary.x, y: sim.gary.y, actor: caller });
+        return true;
+      }
+    }
+  }
+
+  /** Snapshot the current Auditor's Shift round outcome for intermission and match scoring. */
+  auditorRoundResult(): AuditorRoundResult {
+    const sim = this.host.sim;
+    const a = this.auditor;
+    const span = Math.max(1, a.goalX - sim.level.start.x);
+    const progress = sim.won
+      ? 1
+      : Math.max(0, Math.min(1, (a.bestX - sim.level.start.x) / span));
+    return {
+      round: a.config.round,
+      guardianActor: a.config.guardianActor,
+      auditorActor: a.config.auditorActor,
+      deaths: sim.deaths,
+      timeMs: Math.round(sim.runTimeMs),
+      shrines: sim.shrines.length,
+      progress,
+      reachedGoal: sim.won,
+      mercyEnded: a.mercyEnded,
+      earlyCutoff: a.earlyCutoff,
+      auditorStats: { ...a.stats },
+    };
+  }
+
+  onPowerUsed(kind: PowerKind, actor: PlayerSlot): void {
+    if (actor === this.auditor.config.guardianActor) this.auditor.lastGuardianPower = kind;
+  }
+
+  onPillarRise(x: number): void {
+    if (this.auditor.lureSign && !this.auditor.lureSign.removed) {
+      if (Math.abs(x - this.auditor.lureSign.x) <= POWERS.earth.width * 0.65 + 16) {
+        this.auditor.lureSign.smash();
+      }
+    }
+  }
+
+  onDeathRecorded(): void {
+    if (this.roundEnded) return;
+    const sim = this.host.sim;
+    const a = this.auditor;
+    const earlyCutoff =
+      a.config.round === 2 &&
+      Boolean(a.config.round1Clean) &&
+      a.config.targetDeaths !== undefined &&
+      sim.deaths > a.config.targetDeaths;
+    const mercy = sim.deaths >= AUDITOR_SHIFT.mercyDeathCap;
+    if (earlyCutoff || mercy) {
+      a.roundEnded = true;
+      a.mercyEnded = mercy;
+      a.earlyCutoff = earlyCutoff;
+      a.roundEndReason = earlyCutoff ? 'cutoff' : 'mercy';
+      a.roundEndedAt = sim.now;
+      this.host.stopRespawning();
+      sim.events.push({ type: 'auditorRoundEnd', round: a.config.round, reason: a.roundEndReason });
+    }
+  }
+
+  onTick(now: number): void {
+    const sim = this.host.sim;
+    if (this.roundEnded || sim.won) return;
+    const g = sim.garyForSlot(1);
+    const quietStretch = !sim.inPeril && !g.inRespawnProtection(now) && !this.auditor.lureSign;
+    const regenRate = AUDITOR_SHIFT.budgetRegenPerSec * (quietStretch ? AUDITOR_SHIFT.budgetQuietRegenMult : 1);
+    this.auditor.budget = Math.min(
+      AUDITOR_SHIFT.budgetMax,
+      this.auditor.budget + (regenRate * TICK_MS) / 1000,
+    );
+    if (this.auditor.form27BJammed && now >= this.auditor.form27BJammed.until) {
+      this.auditor.form27BJammed = null;
+    }
+    if (this.auditor.lureSign?.removed) {
+      this.auditor.lureSign = null;
+    }
+    if (g.alive && g.x > this.auditor.bestX) {
+      this.auditor.bestX = g.x;
+    }
+  }
+
+  onRespawn(now: number): void {
+    this.auditor.spawnGraceUntil = now + AUDITOR_SHIFT.spawnGraceMs;
+    this.auditor.lureSign = null;
+    this.auditor.form27BJammed = null;
+  }
+
+  onWinRecorded(now: number): void {
+    if (this.roundEnded) return;
+    const sim = this.host.sim;
+    this.auditor.roundEnded = true;
+    this.auditor.roundEndReason = 'goal';
+    this.auditor.roundEndedAt = now;
+    this.auditor.bestX = Math.max(this.auditor.bestX, this.auditor.goalX);
+    sim.events.push({ type: 'auditorRoundEnd', round: this.auditor.config.round, reason: 'goal' });
+  }
 }

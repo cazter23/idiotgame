@@ -6,6 +6,7 @@ import { LEVELS } from '../sim/level';
 import type { Sim } from '../sim/sim';
 import { isStoryCaseId } from '../sim/story-state';
 import { buildPreviewPromotions, type CeremonyPreviewPreset } from '../ui/promotion-payload';
+import { isCareerProgressionAllowed, isStoryCinematicAllowed } from './mode-policy';
 import type { ClimbSessionDeps, ClimbSessionRuntime } from './climb-session-types';
 
 export const ENDING_CINEMATIC_ID = '006C';
@@ -98,13 +99,10 @@ export function canRecordStory(host: StoryRunnerHost): boolean {
   const sim = host.getSim();
   return (
     freshEligible(host) &&
-    !sim.coop &&
-    !sim.auditorShift &&
-    !sim.friendMode &&
-    !sim.doubleBooking &&
-    !ed.isPlaytesting &&
-    !ed.activeCustomDoc &&
-    !ed.activeCommunityCourse
+    isStoryCinematicAllowed(sim, {
+      isCustom: Boolean(ed.activeCustomDoc || ed.activeCommunityCourse),
+      isPlaytesting: ed.isPlaytesting,
+    })
   );
 }
 
@@ -114,15 +112,12 @@ export function eligibleCampaignClimb(host: StoryRunnerHost): boolean {
   return (
     isStoryCaseId(sim.level.id) &&
     sim.mode === 'casual' &&
-    !sim.coop &&
-    !sim.auditorShift &&
-    !sim.friendMode &&
-    !sim.doubleBooking &&
+    isCareerProgressionAllowed(sim, {
+      isCustom: Boolean(ed.activeCommunityCourse || ed.activeCustomDoc),
+      isPlaytesting: ed.isPlaytesting,
+    }) &&
     host.getCareerEligible() &&
-    freshEligible(host) &&
-    !ed.activeCommunityCourse &&
-    !ed.activeCustomDoc &&
-    !ed.editor
+    freshEligible(host)
   );
 }
 
@@ -177,9 +172,10 @@ export function playEndingCutscene(
   const sim = host.getSim();
   const isCasualCampaign =
     sim.mode === 'casual' &&
-    !ed.isPlaytesting &&
-    !ed.activeCustomDoc &&
-    !ed.activeCommunityCourse;
+    isStoryCinematicAllowed(sim, {
+      isCustom: Boolean(ed.activeCustomDoc || ed.activeCommunityCourse),
+      isPlaytesting: ed.isPlaytesting,
+    });
   const kind = opts?.isPreview ? 'preview' : opts?.isReplay ? 'replay' : 'closing';
   void rt.storyDirector.playById(ENDING_CINEMATIC_ID, {
     kind,

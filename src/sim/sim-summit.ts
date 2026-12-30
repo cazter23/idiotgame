@@ -32,6 +32,8 @@ export interface SummitHost {
   readonly won: boolean;
   readonly wonAt: number | null;
   readonly summitContactY: number;
+  /** True when the active mountain owns a custom finale (its own chatter/framing replaces the generic one). */
+  readonly customSummitFinale: boolean;
   summitBooped: boolean;
   summitMoonUntil: number;
   summitSpinDir: number;
@@ -95,12 +97,12 @@ export function onSummitGag(host: SummitHost, kind: SummitGagKind, x: number, y:
   if (kind === 'moonBounce') {
     host.summitMoonUntil = host.now + 1500;
     host.summitSpinDir = g.facing >= 0 ? 1 : -1;
-    if (!host.level.audacity && !host.summitBooped) g.say(g.line(LINES.sunMoonBounce), 1200, 'win');
+    if (!host.customSummitFinale && !host.summitBooped) g.say(g.line(LINES.sunMoonBounce), 1200, 'win');
   } else if (kind === 'sunLasso') {
     host.summitSpinDir = g.body.velocity.x >= 0 ? 1 : -1;
-    if (!host.level.audacity && !host.summitBooped) g.say(g.line(LINES.sunLasso), 1200, 'win');
+    if (!host.customSummitFinale && !host.summitBooped) g.say(g.line(LINES.sunLasso), 1200, 'win');
   } else if (kind === 'podiumLaunch') {
-    if (!host.level.audacity && !host.summitBooped) g.say(g.line(LINES.sunPodium), 1200, 'win');
+    if (!host.customSummitFinale && !host.summitBooped) g.say(g.line(LINES.sunPodium), 1200, 'win');
   }
   host.events.push({ type: 'summitGag', kind, x, y });
 }
@@ -166,9 +168,9 @@ export function stepSummitClimax(host: SummitHost, state: SummitState, now: numb
 
   const boopY = host.summitContactY;
 
-  // A solo hop peaks just shy on regular mountains. Audacity's reaches the Nervous Sun.
+  // A solo hop peaks just shy on regular mountains. A custom finale's reaches its own sun.
   if (
-    !host.level.audacity &&
+    !host.customSummitFinale &&
     act.autoJumpAt !== null &&
     !host.summitBooped &&
     state.summitPowerTouches === 0 &&
@@ -218,7 +220,7 @@ export function stepSummitClimax(host: SummitHost, state: SummitState, now: numb
     const pull = Math.max(-3.2, Math.min(3.2, (targetX - g.x) * 0.025));
     Matter.Body.setVelocity(g.body, { x: pull, y: style === 'superBoop' ? 2.1 : 2.6 });
 
-    if (!host.level.audacity) {
+    if (!host.customSummitFinale) {
       const linePool = style === 'superBoop'
         ? LINES.summitSuper
         : nextCount === 2
@@ -270,7 +272,7 @@ export function stepSummitClimax(host: SummitHost, state: SummitState, now: numb
       });
       Matter.Body.setAngularVelocity(body, 0.32);
       host.events.push({ type: 'sunBoop', style: 'sunBonk', x: p.x, y: p.y, count: 0, power: 'boulder' });
-      if (!host.level.audacity && !host.summitBooped && act.autoJumpAt === null &&
+      if (!host.customSummitFinale && !host.summitBooped && act.autoJumpAt === null &&
           act.airAt === null && host.wonAt !== null && act.touchAt < host.wonAt) {
         g.say(g.line(LINES.summitRock), 1000, 'win');
       }

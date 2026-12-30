@@ -7,6 +7,14 @@ import {
   type CustomItemKind,
   type CustomLevelDoc,
 } from '../sim/custom-level';
+import {
+  ALL_CUSTOM_ITEM_KINDS,
+  CUSTOM_ITEM_REGISTRY,
+  CUTOUT_ITEM_KINDS,
+  GROUND_ANCHORED_ITEM_KINDS,
+  NON_HAZARD_ITEM_KINDS,
+  PHASE_STAGGER_ITEM_KINDS,
+} from '../sim/custom-registry';
 import type { Pt } from '../sim/level';
 import type { RepeatAlign } from './settings';
 import { clamp } from './utils';
@@ -19,76 +27,24 @@ export interface ItemEditorCapabilities {
 }
 
 /**
- * Compile-time exhaustive capability table for every CustomItemKind.
- * Adding a new CustomItemKind in src/sim/custom-level.ts fails typecheck until registered here.
+ * Editor capabilities derived from the sim's single-source registry
+ * (src/sim/custom-registry.ts). Adding a new CustomItemKind fails
+ * typecheck there until its descriptor is registered.
  */
-export const ITEM_EDITOR_CAPABILITIES: Record<CustomItemKind, ItemEditorCapabilities> = {
-  pond: { cutout: true, nonHazard: false, groundAnchored: false, yAdjustable: false },
-  chasm: { cutout: true, nonHazard: false, groundAnchored: false, yAdjustable: false },
-  lavaPit: { cutout: true, nonHazard: false, groundAnchored: false, yAdjustable: false },
-  quicksand: { cutout: true, nonHazard: false, groundAnchored: false, yAdjustable: false },
-  bear: { cutout: false, nonHazard: false, groundAnchored: true, yAdjustable: true },
-  goat: { cutout: false, nonHazard: false, groundAnchored: true, yAdjustable: true },
-  beehive: { cutout: false, nonHazard: false, groundAnchored: false, yAdjustable: true },
-  chomper: { cutout: false, nonHazard: false, groundAnchored: true, yAdjustable: true },
-  boulderZone: { cutout: false, nonHazard: false, groundAnchored: false, yAdjustable: false },
-  snowballZone: { cutout: false, nonHazard: false, groundAnchored: false, yAdjustable: false },
-  fallingTree: { cutout: false, nonHazard: false, groundAnchored: true, yAdjustable: false },
-  geyser: { cutout: false, nonHazard: false, groundAnchored: true, yAdjustable: true },
-  blowhole: { cutout: false, nonHazard: false, groundAnchored: true, yAdjustable: false },
-  lavaVent: { cutout: false, nonHazard: false, groundAnchored: false, yAdjustable: false },
-  crumbleBridge: { cutout: false, nonHazard: true, groundAnchored: false, yAdjustable: true },
-  platform: { cutout: false, nonHazard: true, groundAnchored: false, yAdjustable: true },
-  movingPlatform: { cutout: false, nonHazard: true, groundAnchored: false, yAdjustable: true },
-  rotatingSlab: { cutout: false, nonHazard: false, groundAnchored: false, yAdjustable: true },
-  updraft: { cutout: false, nonHazard: true, groundAnchored: false, yAdjustable: false },
-  mushroom: { cutout: false, nonHazard: true, groundAnchored: true, yAdjustable: true },
-  storm: { cutout: false, nonHazard: false, groundAnchored: false, yAdjustable: false },
-  iceZone: { cutout: false, nonHazard: false, groundAnchored: false, yAdjustable: false },
-  windZone: { cutout: false, nonHazard: false, groundAnchored: false, yAdjustable: false },
-  sign: { cutout: false, nonHazard: true, groundAnchored: false, yAdjustable: false },
-  split: { cutout: false, nonHazard: true, groundAnchored: false, yAdjustable: false },
-  dustDevil: { cutout: false, nonHazard: false, groundAnchored: true, yAdjustable: false },
-  sunPendulum: { cutout: false, nonHazard: false, groundAnchored: false, yAdjustable: true },
-  solarPrism: { cutout: false, nonHazard: false, groundAnchored: false, yAdjustable: true },
-  avalanche: { cutout: false, nonHazard: false, groundAnchored: false, yAdjustable: false },
-  cornice: { cutout: false, nonHazard: false, groundAnchored: false, yAdjustable: true },
-  snowballPatch: { cutout: false, nonHazard: false, groundAnchored: true, yAdjustable: false },
-  starlightDome: { cutout: false, nonHazard: false, groundAnchored: false, yAdjustable: true },
-  sunFlare: { cutout: false, nonHazard: false, groundAnchored: true, yAdjustable: false },
-  rubberStamp: { cutout: false, nonHazard: false, groundAnchored: true, yAdjustable: true },
-  soulTube: { cutout: false, nonHazard: false, groundAnchored: true, yAdjustable: false },
-  hallMonitor: { cutout: false, nonHazard: false, groundAnchored: false, yAdjustable: true },
-  powderZone: { cutout: false, nonHazard: true, groundAnchored: false, yAdjustable: false },
-  screeZone: { cutout: false, nonHazard: true, groundAnchored: false, yAdjustable: false },
-  prop: { cutout: false, nonHazard: true, groundAnchored: true, yAdjustable: true },
-  checkpoint: { cutout: false, nonHazard: true, groundAnchored: true, yAdjustable: true },
-  triggerPad: { cutout: false, nonHazard: true, groundAnchored: true, yAdjustable: true },
-  quipTrigger: { cutout: false, nonHazard: true, groundAnchored: true, yAdjustable: true },
-  gravityZone: { cutout: false, nonHazard: true, groundAnchored: false, yAdjustable: true },
-};
+export const ITEM_EDITOR_CAPABILITIES: Record<CustomItemKind, ItemEditorCapabilities> =
+  Object.fromEntries(
+    ALL_CUSTOM_ITEM_KINDS.map((kind) => {
+      const d = CUSTOM_ITEM_REGISTRY[kind];
+      return [kind, { cutout: d.isCutout, nonHazard: d.isNonHazard, groundAnchored: d.isGroundAnchored, yAdjustable: d.yAdjustable }];
+    }),
+  ) as Record<CustomItemKind, ItemEditorCapabilities>;
 
-const ALL_ITEM_KINDS = Object.keys(ITEM_EDITOR_CAPABILITIES) as CustomItemKind[];
-
-export const CUTOUT_SET = new Set<CustomItemKind>(
-  ALL_ITEM_KINDS.filter((kind) => ITEM_EDITOR_CAPABILITIES[kind].cutout),
-);
-export const NON_HAZARD_SET = new Set<CustomItemKind>(
-  ALL_ITEM_KINDS.filter((kind) => ITEM_EDITOR_CAPABILITIES[kind].nonHazard),
-);
-export const GROUND_ANCHORED_SET = new Set<CustomItemKind>(
-  ALL_ITEM_KINDS.filter((kind) => ITEM_EDITOR_CAPABILITIES[kind].groundAnchored),
-);
+export const CUTOUT_SET = new Set<CustomItemKind>(CUTOUT_ITEM_KINDS);
+export const NON_HAZARD_SET = new Set<CustomItemKind>(NON_HAZARD_ITEM_KINDS);
+export const GROUND_ANCHORED_SET = new Set<CustomItemKind>(GROUND_ANCHORED_ITEM_KINDS);
 
 /** Timed hazards whose schema supports `phaseOffsetMs` for wave-staggered repeat placement. */
-export const PHASE_STAGGER_KINDS: ReadonlySet<CustomItemKind> = new Set<CustomItemKind>([
-  'geyser',
-  'blowhole',
-  'sunPendulum',
-  'solarPrism',
-  'sunFlare',
-  'rubberStamp',
-]);
+export const PHASE_STAGGER_KINDS: ReadonlySet<CustomItemKind> = PHASE_STAGGER_ITEM_KINDS;
 
 /** Aerial/floating kinds that default to straight-line repeat placement rather than ground hugging. */
 const LINE_DEFAULT_REPEAT_KINDS: ReadonlySet<CustomItemKind> = new Set<CustomItemKind>([

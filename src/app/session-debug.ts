@@ -35,6 +35,7 @@ export interface DebugRunSession {
   loadout: readonly PowerKind[] | undefined;
   recordEligible: boolean;
   careerEligible: boolean;
+  clearMatch(): void;
   resetClimbState(): void;
 }
 
@@ -107,6 +108,8 @@ export function setDebugRun(
   const prevLevelId = session.levelId;
   session.levelId = resolveLevelId(nextLevelId);
   session.climbStart = undefined;
+  session.clearMatch();
+  rt.pause.clearCoopInput?.();
   session.mode = nextMode;
   session.modifiers = nextMode === 'sprint' && official ? { ironGary: true } : {};
   if (session.levelId !== prevLevelId) session.loadout = rt.pause.getLoadout(session.levelId);

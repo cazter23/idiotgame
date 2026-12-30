@@ -2,6 +2,7 @@
 // data model, validation, terrain cutout carving, Sim integration, templates, and URL codec.
 
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import Matter from 'matter-js';
 import {
@@ -18,6 +19,8 @@ import {
   CUSTOM_LEVEL_VERSION,
   CUSTOM_LIMITS,
   CUSTOM_PROP_KINDS,
+  GROUND_Y_OFFSET_KIND_SET,
+  TRIGGERABLE_ITEM_KINDS,
   applyTerrainStamp,
   cloneCustomLevel,
   compileCustomLevel,
@@ -34,10 +37,30 @@ import { CUSTOM_TEMPLATES } from '../src/sim/custom-templates';
 import { Bear, BoulderZone, HotSpringGeyser, PneumaticSoulTube, RollingBoulder, VolcanicBlowhole } from '../src/sim/hazards';
 import { ENERGY } from '../src/sim/config';
 import { Sim } from '../src/sim/sim';
-import { getRegisteredItemSpan } from '../src/sim/custom-registry';
+import {
+  ALL_CUSTOM_ITEM_KINDS,
+  CUSTOM_ITEM_REGISTRY,
+  CUTOUT_ITEM_KINDS,
+  GROUND_ANCHORED_ITEM_KINDS,
+  GROUND_Y_OFFSET_ITEM_KIND_SET,
+  NON_HAZARD_ITEM_KINDS,
+  PHASE_STAGGER_ITEM_KINDS,
+  TRIGGERABLE_ITEM_KIND_SET,
+  V2_ITEM_KIND_SET,
+  getItemDescriptor,
+  getRegisteredItemSpan,
+  getValidationItemSpan,
+} from '../src/sim/custom-registry';
+import {
+  CUTOUT_SET,
+  GROUND_ANCHORED_SET,
+  ITEM_EDITOR_CAPABILITIES,
+  NON_HAZARD_SET,
+  PHASE_STAGGER_KINDS,
+} from '../src/editor/item-geometry';
 import { resolveTheme, THEMES } from '../src/render/themes';
 import { PROP_REGISTRY } from '../src/render/vignettes';
-import { createCatalogItem, getCatalogEntry, PROP_KIND_OPTIONS } from '../src/editor/catalog';
+import { CATALOG, createCatalogItem, getCatalogEntry, PROP_KIND_OPTIONS } from '../src/editor/catalog';
 import { MARMOT_GAGS } from '../src/sim/level';
 import { trackForLevel } from '../src/audio/samples';
 import { Terrain } from '../src/sim/terrain';
@@ -988,4 +1011,87 @@ test('Field Architect exposes the canonical marmot gags and compiles the appende
   assert.ok(item.kind === 'prop' && item.gag === gagField.defaultValue);
   const fallback = compileCustomLevel({ ...doc, items: [{ ...item, gag: undefined }] }).marmots?.[0];
   assert.ok(fallback && fallback.gag === undefined);
+});
+
+test('CUSTOM_ITEM_REGISTRY is exhaustive and matches CATALOG, editor capabilities, and derived sets 1:1', () => {
+  const sorted = (values: Iterable<string>): string[] => [...values].sort();
+  const registryKinds = sorted(Object.keys(CUSTOM_ITEM_REGISTRY));
+  const catalogKinds = sorted(CATALOG.map((entry) => entry.kind));
+  const capabilityKinds = sorted(Object.keys(ITEM_EDITOR_CAPABILITIES));
+  assert.deepEqual(registryKinds, catalogKinds, 'registry must cover every CATALOG kind (and no extras)');
+  assert.deepEqual(registryKinds, capabilityKinds, 'registry must cover every ITEM_EDITOR_CAPABILITIES kind');
+  assert.deepEqual(sorted(ALL_CUSTOM_ITEM_KINDS), registryKinds);
+  assert.equal(new Set(ALL_CUSTOM_ITEM_KINDS).size, ALL_CUSTOM_ITEM_KINDS.length, 'ALL_CUSTOM_ITEM_KINDS must be duplicate-free');
+
+  for (const kind of ALL_CUSTOM_ITEM_KINDS) {
+    const descriptor = getItemDescriptor(kind);
+    assert.equal(descriptor.kind, kind);
+    assert.equal(CUSTOM_ITEM_REGISTRY[kind], descriptor);
+    if (descriptor.hasGroundYOffset) {
+      assert.ok(descriptor.yAdjustable, `${kind}: hasGroundYOffset implies yAdjustable in the editor`);
+    }
+    const capabilities = ITEM_EDITOR_CAPABILITIES[kind];
+    assert.equal(capabilities.cutout, descriptor.isCutout, `${kind} cutout parity`);
+    assert.equal(capabilities.nonHazard, descriptor.isNonHazard, `${kind} nonHazard parity`);
+    assert.equal(capabilities.groundAnchored, descriptor.isGroundAnchored, `${kind} groundAnchored parity`);
+    assert.equal(capabilities.yAdjustable, descriptor.yAdjustable, `${kind} yAdjustable parity`);
+  }
+
+  const fromRegistry = (predicate: (kind: CustomItemKind) => boolean): string[] =>
+    sorted(ALL_CUSTOM_ITEM_KINDS.filter(predicate));
+  assert.deepEqual(sorted(CUTOUT_SET), fromRegistry((k) => CUSTOM_ITEM_REGISTRY[k].isCutout), 'CUTOUT_SET parity');
+  assert.deepEqual(sorted(CUTOUT_ITEM_KINDS), sorted(CUTOUT_SET), 'CUTOUT_ITEM_KINDS parity');
+  assert.deepEqual(sorted(NON_HAZARD_SET), fromRegistry((k) => CUSTOM_ITEM_REGISTRY[k].isNonHazard), 'NON_HAZARD_SET parity');
+  assert.deepEqual(sorted(NON_HAZARD_ITEM_KINDS), sorted(NON_HAZARD_SET), 'NON_HAZARD_ITEM_KINDS parity');
+  assert.deepEqual(sorted(GROUND_ANCHORED_SET), fromRegistry((k) => CUSTOM_ITEM_REGISTRY[k].isGroundAnchored), 'GROUND_ANCHORED_SET parity');
+  assert.deepEqual(sorted(GROUND_ANCHORED_ITEM_KINDS), sorted(GROUND_ANCHORED_SET), 'GROUND_ANCHORED_ITEM_KINDS parity');
+  assert.deepEqual(sorted(PHASE_STAGGER_KINDS), fromRegistry((k) => CUSTOM_ITEM_REGISTRY[k].supportsPhaseStagger), 'PHASE_STAGGER_KINDS parity');
+  assert.deepEqual(sorted(PHASE_STAGGER_ITEM_KINDS), sorted(PHASE_STAGGER_KINDS), 'PHASE_STAGGER_ITEM_KINDS parity');
+  assert.deepEqual(sorted(TRIGGERABLE_ITEM_KINDS), fromRegistry((k) => CUSTOM_ITEM_REGISTRY[k].isTriggerable), 'TRIGGERABLE_ITEM_KINDS parity');
+  assert.deepEqual(sorted(TRIGGERABLE_ITEM_KIND_SET), sorted(TRIGGERABLE_ITEM_KINDS), 'TRIGGERABLE_ITEM_KIND_SET parity');
+  assert.deepEqual(sorted(GROUND_Y_OFFSET_KIND_SET), fromRegistry((k) => CUSTOM_ITEM_REGISTRY[k].hasGroundYOffset), 'GROUND_Y_OFFSET_KIND_SET parity');
+  assert.deepEqual(sorted(GROUND_Y_OFFSET_ITEM_KIND_SET), sorted(GROUND_Y_OFFSET_KIND_SET), 'GROUND_Y_OFFSET_ITEM_KIND_SET parity');
+  assert.deepEqual(sorted(V2_ITEM_KIND_SET), fromRegistry((k) => CUSTOM_ITEM_REGISTRY[k].isV2), 'V2_ITEM_KIND_SET parity');
+
+  for (const entry of CATALOG) {
+    const item = entry.create(`parity-${entry.kind}`, 1000);
+    assert.equal(item.kind, entry.kind);
+    for (const [name, span] of [
+      ['registered', getRegisteredItemSpan(item)],
+      ['validation', getValidationItemSpan(item)],
+    ] as const) {
+      assert.ok(Number.isFinite(span.x1) && Number.isFinite(span.x2), `${entry.kind} ${name} span must be finite`);
+      assert.ok(span.x1 <= span.x2, `${entry.kind} ${name} span must be ordered, got ${span.x1}..${span.x2}`);
+    }
+  }
+
+  // Dual span semantics are preserved: validation spans for point items stay
+  // exact points (former schema itemSpan), registered spans stay padded.
+  const beehive: CustomItem = { id: 'parity-beehive', kind: 'beehive', x: 1000 };
+  assert.deepEqual(getValidationItemSpan(beehive), { x1: 1000, x2: 1000 });
+  assert.deepEqual(getRegisteredItemSpan(beehive), { x1: 974, x2: 1026 });
+  const soulTube: CustomItem = { id: 'parity-soul', kind: 'soulTube', x: 1000 };
+  assert.deepEqual(getValidationItemSpan(soulTube), { x1: 1000, x2: 1000 });
+  assert.ok(getRegisteredItemSpan(soulTube).x1 < 1000 && getRegisteredItemSpan(soulTube).x2 > 1000);
+});
+
+test('custom registry module graph stays acyclic and duplicate kind tables stay deleted', () => {
+  const read = (relative: string): string => readFileSync(new URL(relative, import.meta.url), 'utf8');
+  const registrySrc = read('../src/sim/custom-registry.ts');
+  const schemaSrc = read('../src/sim/custom-level/schema.ts');
+  const validateSrc = read('../src/sim/custom-level/validate.ts');
+  const compileSrc = read('../src/sim/custom-level/compile.ts');
+  const geometrySrc = read('../src/editor/item-geometry.ts');
+
+  assert.ok(!/from\s+['"]\.\/custom-level['"]/.test(registrySrc), 'registry must not import the custom-level barrel');
+  assert.ok(/from\s+['"]\.\/custom-level\/schema['"]/.test(registrySrc), 'registry imports schema leaf directly');
+  assert.ok(!/from\s+['"][^'"]*custom-registry[^'"]*['"]/.test(schemaSrc), 'schema must not runtime-import the registry (acyclic)');
+
+  assert.ok(!/const\s+NON_HAZARD_KINDS\b/.test(validateSrc), 'validate must not re-define NON_HAZARD_KINDS');
+  assert.ok(!/const\s+GROUND_ANCHORED_KINDS\b/.test(validateSrc), 'validate must not re-define GROUND_ANCHORED_KINDS');
+  assert.ok(!/pond:\s*\{\s*cutout:/.test(geometrySrc), 'item-geometry must not hand-list ITEM_EDITOR_CAPABILITIES');
+  assert.ok(!/PHASE_STAGGER_KINDS[^=]*=\s*new Set<CustomItemKind>\(\[/.test(geometrySrc), 'item-geometry must not hand-list PHASE_STAGGER_KINDS');
+  assert.ok(!/new Set<CustomItemKind>\(\[\s*['"]geyser['"]/.test(geometrySrc), 'no literal phase-stagger set in item-geometry');
+  assert.ok(!/Record<CustomItemKind,\s*string\s*\|\s*null>/.test(compileSrc), 'compile must not define an inline hazard-chip label map');
+  assert.ok(compileSrc.includes('CUSTOM_ITEM_REGISTRY[item.kind].hazardChipLabel'), 'compile reads chip labels from the registry');
 });

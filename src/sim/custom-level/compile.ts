@@ -54,6 +54,7 @@ import type {
   WindZoneDef,
 } from '../level';
 import { resolveAllowedLoadout } from '../powers';
+import { CUSTOM_ITEM_REGISTRY, isCutout } from '../custom-registry';
 import {
   CUSTOM_ITEM_BOUNDS,
   DEFAULT_BASE_Y,
@@ -62,10 +63,8 @@ import {
   RIGHT_TOTAL_RUNOFF_PX,
   WALL_HEIGHT_PX,
   clamp,
-  isCutout,
   stableSeed,
   type CustomItem,
-  type CustomItemKind,
   type CustomLevelDoc,
   type CutoutItem,
 } from './schema';
@@ -168,54 +167,9 @@ function buildCarvedSurface(
 }
 
 function summarizeHazardChips(items: readonly CustomItem[]): readonly string[] {
-  const labels: Record<CustomItemKind, string | null> = {
-    pond: 'Pond',
-    chasm: 'Chasm',
-    lavaPit: 'Lava',
-    quicksand: 'Quicksand',
-    bear: 'Bear',
-    goat: 'Goat',
-    beehive: 'Bees',
-    chomper: 'Chomper',
-    boulderZone: 'Boulders',
-    snowballZone: 'Snowballs',
-    fallingTree: 'Trees',
-    geyser: 'Geysers',
-    blowhole: 'Blowholes',
-    lavaVent: 'Lava Bombs',
-    crumbleBridge: 'Bridges',
-    platform: null,
-    movingPlatform: null,
-    rotatingSlab: 'Slabs',
-    updraft: 'Updrafts',
-    mushroom: 'Mushrooms',
-    storm: 'Storm',
-    iceZone: 'Ice',
-    powderZone: 'Powder',
-    screeZone: 'Scree',
-    windZone: 'Crosswind',
-    dustDevil: 'Dust Devils',
-    sunPendulum: 'Pendulums',
-    solarPrism: 'Prisms',
-    avalanche: 'Avalanche',
-    cornice: 'Cornices',
-    snowballPatch: 'Snowballs',
-    starlightDome: 'Zero-G',
-    sunFlare: 'Sun Flares',
-    rubberStamp: 'Stamps',
-    soulTube: 'Soul-Tubes',
-    hallMonitor: 'Monitors',
-    prop: null,
-    checkpoint: null,
-    triggerPad: null,
-    quipTrigger: null,
-    gravityZone: 'Gravity',
-    sign: null,
-    split: null,
-  };
   const chips: string[] = [];
   for (const item of items) {
-    const label = labels[item.kind];
+    const label = CUSTOM_ITEM_REGISTRY[item.kind].hazardChipLabel;
     if (label && !chips.includes(label)) {
       chips.push(label);
       if (chips.length >= 4) break;

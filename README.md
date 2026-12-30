@@ -73,10 +73,10 @@ Every power costs **Faith** (the golden bar, which regenerates). Different mount
   - **The Auditor's Shift** *(1v1 Asymmetric Sabotage)* — Two-round Guardian vs. Auditor showdown with Crosswinds, `FREE HUGS` Lure Signs, and Form 27B power jams, then swap sides at Shift Change.
   - **Keep Your Friend Alive** *(1v1 Guardian vs. Playable Gary)* — One player directly controls Gary (run, jump, dive, and fight the Sun Pull toward hazards) while the other tries to keep them alive, then swap roles.
   - **Double Booking** *(1v1 Split-Race)* — Two Garys race up the same mountain with independent Faith bars, cross-sabotage, rubber-band warp, and full multi-Gary rides and set-pieces.
-- **Sunset Sprint & Standings** — Race a setting sun on canonical seeds with **Zeal** momentum, live split deltas, Gold Splits, Bronze / Silver / Gold / Deity medals, your own golden **PB Ghost**, and **Official Sunset Sprint Standings** with verified replays. Practice with checkpoints or go Official (one life, instant reset).
+- **Sunset Sprint & Standings** — Race a setting sun on canonical seeds with an interactive rules guide, **Zeal** momentum, live split deltas, Gold Splits, Bronze / Silver / Gold / Deity medals, your own golden **PB Ghost**, and **Official Sunset Sprint Standings** with verified replays. Practice with checkpoints or go Official (one life, instant reset).
 - **Heaven HR Waivers** — Stack up to six optional challenge modifiers (**Iron Gary**, **Extra Dumb**, **Clumsy God**, **Turbo Gary**, **Tight Faith**, **Low Gravity**) before any climb for escalating Gold Star multipliers (up to **+150%**) and bragging rights.
-- **Field Architect & Community Board** — Build your own disaster courses with custom triggers, quip zones, gravity fields, marmot gags, and Architect-only props, playtest from any spot live, and share or browse community mountains.
-- **The Locker & Case Archives** — Earn **Gold Stars** and climb **Heaven HR Career Ranks** to unlock Gary outfits, hats, custom shrine monuments, power skins, and the full campaign story archive.
+- **Field Architect & Community Board** — Build your own disaster courses to an original workshop soundtrack with custom triggers, quip zones, gravity fields, marmot gags, Architect-only props, and a **Repeat** tool (Gap/Count modes, ground alignment, template cloning, and wave stagger), playtest from any spot live, and browse paginated community mountains.
+- **The Locker & Case Archives** — Earn **Gold Stars**, unlock **Citations**, and climb **Heaven HR Career Ranks** to collect Gary outfits, hats, custom shrine monuments, themed power shrine skins, and the full campaign story archive.
 
 ---
 

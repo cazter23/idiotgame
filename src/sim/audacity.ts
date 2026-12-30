@@ -13,6 +13,7 @@ import {
   type SunPerchDef,
 } from './levels/mt-audacity';
 import { CAUSES, LINES } from './lines';
+import type { SummitClimaxConfig } from './mountains';
 import type { ConstructRef, PowerKind, SpotPowerKind } from './powers';
 import type { Sim, SimEvent } from './sim';
 
@@ -211,6 +212,15 @@ export class AudacityRun {
   readonly bridges: LightBridgeState[];
   readonly voidLure: VoidLureState;
   readonly debris: AudacityDebris[];
+  /** The Front Porch finale replaces the generic sun-boop climax, so it owns its own live-tuned timings. */
+  get summitConfig(): SummitClimaxConfig {
+    return {
+      climaxMs: AUDACITY.finaleClimaxMs,
+      postBoopMs: AUDACITY.finalePostBoopMs,
+      maxClimaxMs: AUDACITY.finaleMaxClimaxMs,
+      customFinale: true,
+    };
+  }
 
   private debrisCursor = 0;
   private emittingSelf = false;
@@ -472,6 +482,11 @@ export class AudacityRun {
   }
 
   // ------------------------------------------------------------------ power hooks & events
+
+  /** Graves must never plant inside a Return-to-Sender Void. */
+  extraGravePitSpans(): readonly { x1: number; x2: number }[] {
+    return audacity.voids;
+  }
 
   /** Called from Sim.onPowerUsed() to track Auditor FORM 27B spam detection (Gust is never tracked). */
   onPowerUsed(kind: PowerKind): void {

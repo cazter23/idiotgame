@@ -19,6 +19,7 @@ import type { PromotionCeremony } from '../ui/promotion-ceremony';
 import type { SprintLeaderboardSummaryState } from '../ui/run-summary';
 import type { SettingsStore } from '../ui/settings';
 import { loadSprintGhost } from '../ui/sprint-ghost';
+import type { MatchSummaryPayload } from './match-summary';
 
 export interface RequisitionLike {
   readonly open: boolean;
@@ -97,6 +98,7 @@ export interface ClimbSessionPause {
   getAllSprintBests: Pause['getAllSprintBests'];
   clearCoopInput?(): void;
   recordClimb(eligible: boolean): void;
+  showMatchSummary?(sim: Sim, payload: MatchSummaryPayload): void;
   showAuditorIntermission?(sim: Sim, round1: AuditorRoundResult): void;
   showAuditorVerdict?(sim: Sim, round1: AuditorRoundResult, round2: AuditorRoundResult): void;
   showFriendIntermission?(sim: Sim, round1: FriendRoundResult): void;

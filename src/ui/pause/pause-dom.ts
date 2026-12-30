@@ -12,13 +12,8 @@ import type {
 import type { CosmeticPreviewPayload } from '../../sim/cosmetic-slots';
 import { LEVELS, getLevel, nextLevel, type GameMode } from '../../sim/level';
 import type { PowerKind } from '../../sim/powers';
-import { powerOwner, type PlayerSlot } from '../../sim/coop';
-import {
-  actorFriendHints,
-  actorPowerHints,
-  type CoopInputConfig,
-  type CoopLaunchSetup,
-} from '../coop-input';
+import type { CoopInputConfig, CoopLaunchSetup } from '../coop-input';
+import { getModeUiPolicy } from '../mode-ui-policy';
 import type { Modifiers, Sim } from '../../sim/sim';
 import { CAMPAIGN_ORDER } from '../../sim/progression';
 import { activeBonusChallenges, activeChallenges } from '../challenges';
@@ -27,7 +22,6 @@ import type { CareerStore } from '../career-store';
 import { fieldGary } from '../posters/field-gary';
 import {
   loadoutMeta,
-  loadoutSpotPowers,
   POWER_META,
   powerKeyHint,
   powerMousePrefix,
@@ -59,6 +53,7 @@ export interface PauseViewUi {
   restart: HTMLButtonElement;
   switchOfficial: HTMLButtonElement;
   sprintGuide: HTMLButtonElement;
+  mountainsBtn: HTMLButtonElement;
   meta: HTMLElement;
   trail: HTMLElement;
   trailReadout: HTMLElement;
@@ -318,8 +313,8 @@ export function buildPauseView(
   const sprintGuide = action(buttons, 'Sprint Guide', () => actions.openSprintGuide());
   sprintGuide.classList.add('pause-sprint-guide-btn');
   sprintGuide.hidden = true;
-  const mountains = action(buttons, 'Mountains', () => actions.openLevels());
-  mountains.hidden = LEVELS.length <= 1;
+  const mountainsBtn = action(buttons, 'Mountains', () => actions.openLevels());
+  mountainsBtn.hidden = LEVELS.length <= 1;
   action(buttons, 'Settings', () => actions.openSettings());
   if (hooks.onOpenEditor) {
     action(buttons, 'Field Architect', () => hooks.onOpenEditor?.()).classList.add('kit-editor');
@@ -336,7 +331,7 @@ export function buildPauseView(
   const trailReadout = el('span', 'pause-trail-readout', trail);
   const stats = el('div', 'pause-stats pause-stats-grid', dossier);
   const pauseHelp = el('div', 'pause-help', dossier);
-  return { view, resume, restart, switchOfficial, sprintGuide, meta, trail, trailReadout, trailTrack, stats, pauseHelp };
+  return { view, resume, restart, switchOfficial, sprintGuide, mountainsBtn, meta, trail, trailReadout, trailTrack, stats, pauseHelp };
 }
 
 export interface TitleViewActions {
@@ -564,6 +559,7 @@ export interface PauseMenuUi {
   restartBtn: HTMLButtonElement;
   switchOfficialBtn: HTMLButtonElement;
   sprintGuideBtn?: HTMLButtonElement;
+  mountainsBtn?: HTMLButtonElement;
   pauseHelp: HTMLElement;
 }
 
@@ -583,30 +579,22 @@ export function renderPauseMenu(ctx: PauseMenuContext) {
   const ui = ctx.ui;
   const sprint = sim.mode === 'sprint';
   const mods = sprint ? activeBonusChallenges(sim.modifiers) : activeChallenges(sim.modifiers);
-  let modeLabel = sprint
-    ? `Sunset Sprint (${sim.officialSprint ? 'Official' : 'Practice'})`
-    : 'Casual Stroll';
-  if (sim.coop) {
-    modeLabel = `Committee · ${sim.coop.ruleset === 'split' ? 'Split Powers' : 'Shared Custody'}`;
-  } else if (sim.auditorShift) {
-    modeLabel = `Auditor's Shift · Rd ${sim.auditorShift.round}/2`;
-  } else if (sim.friendMode) {
-    modeLabel = `Keep Your Friend Alive · Rd ${sim.friendMode.round}/2`;
-  } else if (sim.doubleBooking) {
-    modeLabel = `Double Booking · ${sim.doubleBooking.config.shiftLength === 'quick' ? 'Quick' : 'Full'}`;
-  }
+  const policy = getModeUiPolicy(sim.modeId ?? sim.mode);
+  const meta = policy.pauseMeta(sim);
+  const caps = policy.pauseCapabilities(sim);
   const mountain = getLevel(sim.level.id);
   const falling = sim.gary.body.velocity.y > 6;
   const note = falling ? 'am i flying' : sim.gary.target?.kind === 'bear' ? 'i can still see the bear' :
     sim.gary.x > sim.level.sun.x - 500 ? 'i can taste the sun' :
     sim.deaths ? 'pretty easy so far' : 'are we there yet';
+  const escapeHtmlText = (text: string) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;');
   ui.menu.dataset.stationery = mountain?.posterTheme ?? 'sunny';
   ui.pauseMeta.innerHTML =
     (mountain ? `<div class="pause-postcard" aria-hidden="true">${mountainPoster({ ...mountain, id: 'pause-' + mountain.id })}<div class="kit-note">${note}</div>${fieldGary(ctx.career.equippedSkin, falling)}</div>` : '') +
-    `<span class="pause-mountain-pill">${sim.level.name.replaceAll('&', '&amp;').replaceAll('<', '&lt;')}</span> ` +
+    `<span class="pause-mountain-pill">${escapeHtmlText(sim.level.name)}</span> ` +
     `<span class="pause-meta-sep" aria-hidden="true">·</span> ` +
     `<span class="pause-mode-pill ${sprint ? 'is-sprint' : 'is-casual'}">${modeIcon(sim.mode)}` +
-    `<span>${modeLabel}</span></span>` +
+    `<span>${escapeHtmlText(meta.modeLabel)}</span></span>` +
     (mods.length
       ? ` <span class="pause-mod-tags">${mods.map((name) => `<span class="mod-pill">${name}</span>`).join('')}</span>`
       : '');
@@ -616,8 +604,9 @@ export function renderPauseMenu(ctx: PauseMenuContext) {
     checkpoints?: readonly { x: number }[];
   };
   const startX = sim.level.start.x;
-  const targetX = sim.auditor?.goalX ?? sim.friend?.goalX ?? sim.doubleBooking?.goalX ?? levelWithX.sunX ?? sim.level.sun.x;
-  const leadX = sim.doubleBooking ? Math.max(sim.gary.x, sim.gary2?.x ?? sim.gary.x) : sim.gary.x;
+  const targetX = meta.targetX ?? levelWithX.sunX ?? sim.level.sun.x;
+  const leadX = meta.leadX ?? sim.gary.x;
+  const checkpointX = meta.checkpointX ?? sim.checkpoint.x;
   const span = Math.max(1, targetX - startX);
   const frac = clamp01((leadX - startX) / span);
   const pct = Math.round(frac * 100);
@@ -627,9 +616,7 @@ export function renderPauseMenu(ctx: PauseMenuContext) {
   const checkpoints = rawCheckpoints.filter((cp) => cp.x <= targetX + 20);
   const ticks = checkpoints
     .map((cp) => {
-      const lit = sim.doubleBooking
-        ? sim.doubleBooking.leaderCheckpoint.x >= cp.x
-        : sim.checkpoint.x >= cp.x;
+      const lit = checkpointX >= cp.x;
       const left = clamp01((cp.x - startX) / span) * 100;
       return `<span class="pause-trail-tick${lit ? ' is-lit' : ''}" style="left:${left.toFixed(1)}%" aria-hidden="true"></span>`;
     })
@@ -692,16 +679,11 @@ export function renderPauseMenu(ctx: PauseMenuContext) {
       statTileHtml('shrines', 'Shrines', String(sim.shrines.length));
   }
 
-  ui.restartBtn.textContent = sim.auditorShift || sim.friendMode
-    ? 'Restart match'
-    : sim.doubleBooking
-      ? 'Restart race'
-      : sprint
-        ? 'Restart sprint'
-        : 'Restart climb';
+  ui.restartBtn.textContent = caps.restartLabel;
   if (!ctx.isTouch) ui.restartBtn.dataset.key = formatKeyLabel(s.keybinds.restart);
-  ui.switchOfficialBtn.hidden = !(sprint && !sim.officialSprint && ctx.hooks.onSwitchOfficial);
-  if (ui.sprintGuideBtn) ui.sprintGuideBtn.hidden = !sprint;
+  ui.switchOfficialBtn.hidden = !(caps.allowSwitchOfficial && ctx.hooks.onSwitchOfficial);
+  if (ui.sprintGuideBtn) ui.sprintGuideBtn.hidden = !caps.allowSprintGuide;
+  if (ui.mountainsBtn) ui.mountainsBtn.hidden = LEVELS.length <= 1 || !(caps.allowMountainPicker ?? true);
   renderPauseHelp(sim, s, ctx.isTouch, ui.pauseHelp, ctx.coopInput);
 }
 
@@ -713,65 +695,9 @@ export function renderPauseHelp(
   coopInput?: CoopInputConfig | null,
 ) {
   const loadout = sim.loadout && sim.loadout.length ? sim.loadout : POWER_META.map((meta) => meta.kind);
-  if (sim.isLocalMp && coopInput) {
-    const spots = loadoutSpotPowers(loadout);
-    const spot1Name = spots[0]?.label ?? 'Earth';
-    const spot2Name = spots[1]?.label ?? 'Boulder';
-    const hintSettings = {
-      keybinds: s.keybinds,
-      gamepadScheme: s.gamepadScheme,
-      gamepadBindings: s.gamepadBindings,
-      swapMousePowers: s.swapMousePowers,
-    };
-    const chip = (label: string, key: string) =>
-      `<span class="pause-mp-item"><b>${label}</b> <kbd class="kbd-cap">${key}</kbd></span>`;
-    const rows = ([1, 2] as const satisfies readonly PlayerSlot[]).map((actor) => {
-      if (sim.friendMode && actor === sim.friendMode.garyActor) {
-        const f = actorFriendHints(coopInput, actor);
-        return (
-          `<div class="pause-mp-row">` +
-          `<span class="pause-mp-badge is-gary">P${actor} · Gary</span>` +
-          `<span class="pause-mp-keys">${chip('Move', f.move)}${chip('Jump', f.jump)}${chip('Dive', f.dive)}</span>` +
-          `</div>`
-        );
-      }
-      const p = actorPowerHints(coopInput, actor, hintSettings);
-      const aimHtml = (p.aim ? chip('Aim', p.aim) : '') + (p.snap ? chip('Snap', p.snap) : '');
-      if (sim.auditorShift && actor === sim.auditorShift.auditorActor) {
-        return (
-          `<div class="pause-mp-row">` +
-          `<span class="pause-mp-badge is-auditor">P${actor} · Auditor</span>` +
-          `<span class="pause-mp-keys">${aimHtml}${chip('Wind', p.drag)}${chip('Lure', p.spot1)}${chip('27B', p.spot2)}</span>` +
-          `</div>`
-        );
-      }
-      if (sim.coop?.ruleset === 'split') {
-        const ownsGust = powerOwner(sim.coop, 'gust') === actor;
-        const badgeLabel = ownsGust ? `P${actor} · Wind` : `P${actor} · Spots`;
-        const keysHtml = ownsGust
-          ? `${aimHtml}${chip('Gust', p.drag)}`
-          : `${aimHtml}${chip(spot1Name, p.spot1)}${chip(spot2Name, p.spot2)}`;
-        return (
-          `<div class="pause-mp-row">` +
-          `<span class="pause-mp-badge is-p${actor}">${badgeLabel}</span>` +
-          `<span class="pause-mp-keys">${keysHtml}</span>` +
-          `</div>`
-        );
-      }
-      const roleLabel = sim.auditorShift || sim.friendMode
-        ? `P${actor} · Guardian`
-        : sim.doubleBooking
-          ? actor === 1 ? 'P1 · Gold Gary' : 'P2 · Blue Gary'
-          : `P${actor}`;
-      const tone = sim.auditorShift || sim.friendMode ? 'is-p1' : `is-p${actor}`;
-      return (
-        `<div class="pause-mp-row">` +
-        `<span class="pause-mp-badge ${tone}">${roleLabel}</span>` +
-        `<span class="pause-mp-keys">${aimHtml}${chip('Gust', p.drag)}${chip(spot1Name, p.spot1)}${chip(spot2Name, p.spot2)}</span>` +
-        `</div>`
-      );
-    });
-    pauseHelp.innerHTML = `<div class="pause-mp-controls">${rows.join('')}</div>`;
+  const html = getModeUiPolicy(sim.modeId ?? sim.mode).renderPauseHelp?.(sim, s, coopInput, loadout);
+  if (html != null) {
+    pauseHelp.innerHTML = html;
     return;
   }
   if (isTouch) {

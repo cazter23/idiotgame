@@ -3,53 +3,21 @@
 
 import type { Pt } from '../level';
 import {
+  GROUND_ANCHORED_ITEM_KINDS,
+  NON_HAZARD_ITEM_KINDS,
+  TRIGGERABLE_ITEM_KIND_SET,
+  getValidationItemSpan,
+  isCutout,
+} from '../custom-registry';
+import {
   CUSTOM_ITEM_BOUNDS,
   CUSTOM_LIMITS,
-  TRIGGERABLE_ITEM_KINDS,
   getTriggerPadTargets,
-  isCutout,
-  itemSpan,
   type CustomItem,
-  type CustomItemKind,
   type CustomLevelDoc,
   type CutoutItem,
   type ValidationIssue,
 } from './schema';
-
-const NON_HAZARD_KINDS = new Set<CustomItemKind>([
-  'sign',
-  'split',
-  'platform',
-  'movingPlatform',
-  'updraft',
-  'mushroom',
-  'crumbleBridge',
-  'powderZone',
-  'screeZone',
-  'prop',
-  'checkpoint',
-  'triggerPad',
-  'quipTrigger',
-  'gravityZone',
-]);
-const GROUND_ANCHORED_KINDS = new Set<CustomItemKind>([
-  'bear',
-  'goat',
-  'chomper',
-  'fallingTree',
-  'geyser',
-  'blowhole',
-  'mushroom',
-  'dustDevil',
-  'snowballPatch',
-  'sunFlare',
-  'rubberStamp',
-  'soulTube',
-  'prop',
-  'checkpoint',
-  'triggerPad',
-  'quipTrigger',
-]);
 
 /** Validate a CustomLevelDoc and return actionable errors and warnings (never mutates `doc`). */
 export function validateCustomLevel(doc: CustomLevelDoc): ValidationIssue[] {
@@ -162,8 +130,8 @@ export function validateCustomLevel(doc: CustomLevelDoc): ValidationIssue[] {
       });
     }
 
-    const span = itemSpan(item);
-    const isHazard = !NON_HAZARD_KINDS.has(item.kind);
+    const span = getValidationItemSpan(item);
+    const isHazard = !NON_HAZARD_ITEM_KINDS.has(item.kind);
     if (isHazard) {
       if (span.x1 < CUSTOM_LIMITS.minClearanceFromStart) {
         issues.push({
@@ -249,7 +217,7 @@ export function validateCustomLevel(doc: CustomLevelDoc): ValidationIssue[] {
             itemId: item.id,
             x: item.x,
           });
-        } else if (!TRIGGERABLE_ITEM_KINDS.has(target.kind)) {
+        } else if (!TRIGGERABLE_ITEM_KIND_SET.has(target.kind)) {
           issues.push({
             severity: 'warning',
             message: `Trigger pad target "${target.kind}" is not triggerable.`,
@@ -282,7 +250,7 @@ export function validateCustomLevel(doc: CustomLevelDoc): ValidationIssue[] {
   }
 
   for (const item of doc.items) {
-    if (!GROUND_ANCHORED_KINDS.has(item.kind)) continue;
+    if (!GROUND_ANCHORED_ITEM_KINDS.has(item.kind)) continue;
     const yOffset = 'yOffset' in item && typeof item.yOffset === 'number' && Number.isFinite(item.yOffset) ? item.yOffset : 0;
     if (yOffset <= -20) continue;
     for (const cut of cutouts) {

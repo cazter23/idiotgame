@@ -1,3 +1,4 @@
+import type { SimModeId } from '../sim/game-mode';
 import type { AuditorShiftConfig } from '../sim/auditor-shift';
 import type { CoopConfig, PlayerSlot } from '../sim/coop';
 import type { DoubleBookingConfig } from '../sim/double-booking';
@@ -27,6 +28,7 @@ export interface CoopInputConfig {
 
 /** Complete runtime payload for launching a local 2P session (Co-Op, Auditor's Shift, Friend Mode, or Double Booking). */
 export interface CoopLaunchSetup {
+  modeId?: SimModeId;
   coop?: CoopConfig;
   auditorShift?: AuditorShiftConfig;
   friendMode?: FriendModeConfig;

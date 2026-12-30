@@ -1,5 +1,7 @@
 import { saveSummitPhoto } from './summit-photos';
 import type { CoopInputConfig } from './coop-input';
+import { getModeUiPolicy } from './mode-ui-policy';
+import { MODE_CAPABILITIES } from '../sim/game-mode';
 import { getLevel } from '../sim/level';
 import {
   CITATIONS,
@@ -48,7 +50,6 @@ import {
   auditorShiftChangeHtml,
   auditorVerdictHtml,
   coopBlameReportHtml,
-  doubleBookingReportHtml,
   friendShiftChangeHtml,
   friendVerdictHtml,
 } from './run-summary/coop-report';
@@ -105,7 +106,7 @@ export class RunSummary {
   private sprintLeaderboardBar: HTMLElement | null = null;
   private currentSummaryLevelId: string | null = null;
   private currentSprintOfficial = false;
-  private currentCoop = false;
+  private summaryKind: 'solo' | 'local-mp' | 'custom' = 'solo';
 
   constructor(private root: HTMLElement, private hooks: RunSummaryHooks = {
     onEquipSkin: () => false,
@@ -157,7 +158,7 @@ export class RunSummary {
     promotions?: readonly PromotionEvent[],
     meta?: RunCompletionMeta,
   ) {
-    if (this.currentCoop) return;
+    if (this.summaryKind !== 'solo') return;
     this.latestUnlocks = [...ids];
     if (stipend !== undefined) this.latestStipend = stipend;
     if (promotions !== undefined) this.latestPromotions = [...promotions];
@@ -166,6 +167,7 @@ export class RunSummary {
   }
 
   setLatestStipend(stipend: ClimbStarPayout | null) {
+    if (this.summaryKind !== 'solo') return;
     this.latestStipend = stipend;
     this.renderLatestUnlocks();
   }
@@ -252,7 +254,7 @@ export class RunSummary {
         link.click();
       };
       photo.parentElement.appendChild(save);
-      if (!this.currentCoop) this.renderShift();
+      if (this.summaryKind === 'solo') this.renderShift();
     }
     const ctx = photo.getContext('2d');
     const rect = source.getBoundingClientRect();
@@ -302,66 +304,55 @@ export class RunSummary {
     }
   }
 
-  /** Render the Round 1 -> Round 2 "SHIFT CHANGE" handoff without touching solo records. */
+  showCustomReport(sim: Sim, html: string, opts?: { isLocalMp?: boolean }) {
+    this.summaryKind = (opts?.isLocalMp ?? sim.modeCapabilities?.isLocalMp) ? 'local-mp' : 'custom';
+    this.currentSummaryLevelId = sim.level.id;
+    this.currentSprintOfficial = false;
+    this.equipButtons = [];
+    this.chronoEquipButtons.clear();
+    this.shrineEquipButtons = [];
+    this.promotionBanner = null;
+    this.assignmentCard = null;
+    this.earnedStrip = null;
+    this.affordableStrip = null;
+    this.stipendStrip = null;
+    this.unlockStrip = null;
+    this.clearSprintLeaderboardBar();
+    this.sprintLeaderboardState = null;
+    this.pages?.replaceChildren();
+    this.root.innerHTML = html;
+    this.root.dataset.page = 'summit';
+  }
+
   showAuditorIntermission(sim: Sim, round1: AuditorRoundResult, coopInput?: CoopInputConfig | null) {
-    this.currentCoop = true;
-    this.currentSummaryLevelId = sim.level.id;
-    this.currentSprintOfficial = false;
-    this.clearSprintLeaderboardBar();
-    this.sprintLeaderboardState = null;
-    this.pages?.replaceChildren();
-    this.root.innerHTML = auditorShiftChangeHtml(sim, round1, coopInput);
-    this.root.dataset.page = 'summit';
+    this.showCustomReport(sim, auditorShiftChangeHtml(sim, round1, coopInput), { isLocalMp: true });
   }
 
-  /** Render the final 2-column Heaven HR Audit Verdict without touching solo records. */
   showAuditorVerdict(sim: Sim, round1: AuditorRoundResult, round2: AuditorRoundResult) {
-    this.currentCoop = true;
-    this.currentSummaryLevelId = sim.level.id;
-    this.currentSprintOfficial = false;
-    this.clearSprintLeaderboardBar();
-    this.sprintLeaderboardState = null;
-    this.pages?.replaceChildren();
-    this.root.innerHTML = auditorVerdictHtml(sim, round1, round2);
-    this.root.dataset.page = 'summit';
+    this.showCustomReport(sim, auditorVerdictHtml(sim, round1, round2), { isLocalMp: true });
   }
 
-  /** Render the Round 1 -> Round 2 "SHIFT CHANGE" handoff for Keep Your Friend Alive. */
   showFriendIntermission(sim: Sim, round1: FriendRoundResult, coopInput?: CoopInputConfig | null) {
-    this.currentCoop = true;
-    this.currentSummaryLevelId = sim.level.id;
-    this.currentSprintOfficial = false;
-    this.clearSprintLeaderboardBar();
-    this.sprintLeaderboardState = null;
-    this.pages?.replaceChildren();
-    this.root.innerHTML = friendShiftChangeHtml(sim, round1, coopInput);
-    this.root.dataset.page = 'summit';
+    this.showCustomReport(sim, friendShiftChangeHtml(sim, round1, coopInput), { isLocalMp: true });
   }
 
-  /** Render the final 2-column verdict for Keep Your Friend Alive without touching solo records. */
   showFriendVerdict(sim: Sim, round1: FriendRoundResult, round2: FriendRoundResult) {
-    this.currentCoop = true;
-    this.currentSummaryLevelId = sim.level.id;
-    this.currentSprintOfficial = false;
-    this.clearSprintLeaderboardBar();
-    this.sprintLeaderboardState = null;
-    this.pages?.replaceChildren();
-    this.root.innerHTML = friendVerdictHtml(sim, round1, round2);
-    this.root.dataset.page = 'summit';
+    this.showCustomReport(sim, friendVerdictHtml(sim, round1, round2), { isLocalMp: true });
   }
 
   show(sim: Sim, recordEligible: boolean) {
-    this.currentCoop = Boolean(sim.coop || sim.auditorShift || sim.friendMode || sim.doubleBooking);
+    // Summary snapshots can carry only the legacy Casual/Sprint traversal format.
+    const capabilities = sim.modeCapabilities ?? MODE_CAPABILITIES[sim.mode ?? 'casual'];
+    const html = getModeUiPolicy(sim.modeId ?? sim.mode).summaryPresentation?.(sim)?.renderHtml?.(sim);
+    if (html !== undefined || capabilities.isLocalMp) {
+      this.showCustomReport(sim, html ?? coopBlameReportHtml(sim), { isLocalMp: capabilities.isLocalMp });
+      return;
+    }
+    recordEligible = recordEligible && capabilities.allowsSoloRecords;
+    this.summaryKind = 'solo';
     this.currentSummaryLevelId = sim.level.id;
     this.currentSprintOfficial = false;
     this.clearSprintLeaderboardBar();
-    if (this.currentCoop) {
-      this.sprintLeaderboardState = null;
-      this.pages?.replaceChildren();
-      this.root.innerHTML = sim.doubleBooking ? doubleBookingReportHtml(sim) : coopBlameReportHtml(sim);
-      this.root.dataset.page = 'summit';
-      return;
-    }
     if (sim.mode === 'sprint') {
       this.showSprint(sim, recordEligible);
       if (this.currentSprintOfficial && this.sprintLeaderboardState?.levelId === sim.level.id) {
@@ -513,7 +504,7 @@ export class RunSummary {
   }
 
   private renderLatestUnlocks() {
-    if (this.currentCoop) return;
+    if (this.summaryKind !== 'solo') return;
     this.renderRewards();
     this.refreshPages();
   }
