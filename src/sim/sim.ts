@@ -774,7 +774,8 @@ export class Sim implements Ctx {
       this.engine.gravity.y = worldGravity;
     }
     // In Double Booking, if Gary 2 occupies different gravity zones than Gary 1, apply a per-body force delta.
-    if (zones && zones.length > 0 && this.gary2 && this.gary2.alive && !this.gary2.body.isStatic) {
+    // Gate on runTickHooks so world-action gravity updates don't double-apply force before Sim.tick().
+    if (runTickHooks && zones && zones.length > 0 && this.gary2 && this.gary2.alive && !this.gary2.body.isStatic) {
       let g2Gravity = gravityScale;
       for (const zone of zones) {
         if (
@@ -1011,14 +1012,22 @@ export class Sim implements Ctx {
       set deadAt(value: number | null) { self.deadAt = value; },
       get pendingShrine() { return self.pendingShrine; },
       set pendingShrine(value: { until: number; helper: PowerKind; clutch: boolean; actor?: PlayerSlot } | null) { self.pendingShrine = value; },
+      get pendingShrine2() { return self.pendingShrine2; },
+      set pendingShrine2(value: { until: number; helper: PowerKind; clutch: boolean; actor?: PlayerSlot } | null) { self.pendingShrine2 = value; },
       get peril() { return self.peril; },
       set peril(value: PerilState) { self.peril = value; },
+      get peril2() { return self.peril2; },
+      set peril2(value: PerilState) { self.peril2 = value; },
       get lastPowerAt() { return self.lastPower.at; },
       set lastPowerAt(value: number) { self.lastPower.at = value; },
+      get lastPowerByActor() { return self.lastPowerByActor; },
       get synergyLastTailwindZealAt() { return self.synergyCooldowns.lastTailwindZealAt; },
       set synergyLastTailwindZealAt(value: number) { self.synergyCooldowns.lastTailwindZealAt = value; },
       get synergyLastSurfCalloutAt() { return self.synergyCooldowns.lastSurfCalloutAt; },
       set synergyLastSurfCalloutAt(value: number) { self.synergyCooldowns.lastSurfCalloutAt = value; },
+      get synergyLastClutchAt() { return self.synergyCooldowns.lastClutchAt; },
+      set synergyLastClutchAt(value: number) { self.synergyCooldowns.lastClutchAt = value; },
+      get synergyLastClutchAtByActor() { return self.synergyCooldowns.lastClutchAtByActor; },
       get lastGhostSampleAt() { return self.sprintRun?.lastGhostSampleAt ?? 0; },
       set lastGhostSampleAt(value: number) { if (self.sprintRun) self.sprintRun.lastGhostSampleAt = value; },
       buildShrine: (now, helper, clutch = false) => self.buildShrine(now, helper, clutch, 1),
@@ -1752,8 +1761,8 @@ export class Sim implements Ctx {
       // In-stride miracle: keep moving, boost Zeal (when enabled) and grant a brief surge.
       if (g.state !== 'wander') g.setState('wander', now);
       if (this.capabilities.zealEnabled) {
-        this._gary1.boostZeal(SPRINT.miracleZealBoost);
-        this.peakZeal = Math.max(this.peakZeal, this._gary1.zeal);
+        g.boostZeal(SPRINT.miracleZealBoost);
+        this.peakZeal = Math.max(this.peakZeal, g.zeal);
       }
       g.miracleSurgeUntil = now + SPRINT.miracleSurgeMs;
     }

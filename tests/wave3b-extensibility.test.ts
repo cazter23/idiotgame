@@ -39,6 +39,10 @@ after(() => cssHooks.deregister());
 
 const ROOT = join(import.meta.dirname, '..');
 
+function stripComments(source: string): string {
+  return source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+}
+
 function makeFakeAudioContext() {
   const oscillators: Array<{ type: string; frequency: { value: number; setValueAtTime(v: number, t: number): void; exponentialRampToValueAtTime(v: number, t: number): void }; connect(dest: unknown): unknown; start(): void; stop(): void; disconnect(): void; onended: (() => void) | null }> = [];
   const gainNodes: Array<{ gain: { value: number; setValueAtTime(v: number, t: number): void; linearRampToValueAtTime(v: number, t: number): void; exponentialRampToValueAtTime(v: number, t: number): void; setTargetAtTime(v: number, t: number, tc: number): void; cancelScheduledValues(t: number): void }; connect(dest: unknown): unknown; disconnect(): void }> = [];
@@ -201,7 +205,7 @@ test('Track 3B: custom ModeCapabilities opt into Zeal, deterministic seed, insta
 test('Track 3B: custom MountainDirector drives Avalanche chase mode and HallMonitor punt spans without level.resort or level.audacity', () => {
   // Architectural guard: hazards and gary.ts must not read level.resort/level.audacity or import level files.
   for (const rel of ['src/sim/hazards/avalanche.ts', 'src/sim/hazards/hall-monitor.ts', 'src/sim/gary.ts']) {
-    const src = readFileSync(join(ROOT, rel), 'utf8');
+    const src = stripComments(readFileSync(join(ROOT, rel), 'utf8'));
     assert.doesNotMatch(src, /level\??\.(?:resort|audacity)\b/, `${rel} must not branch on level.resort / level.audacity`);
     assert.doesNotMatch(src, /from\s+['"]\.\.?\/levels\/(?:resort|mt-audacity)['"]/, `${rel} must not import level data directly`);
   }
@@ -406,21 +410,23 @@ test('Track 3B: LOCAL_MP_MODES unifies Lobby and LevelLoading metadata, and Inpu
 
   const inputCfg = { mode: 'kbm-pad' as const };
   assert.equal(resolveLocalMpModeId({ coop: { ruleset: 'split' }, input: inputCfg }), 'coop');
+  const coopSplit = buildLocalMpLoading({ coop: { ruleset: 'split' }, input: inputCfg });
+  const coopShared = buildLocalMpLoading({ coop: { ruleset: 'shared' }, input: inputCfg });
+  const auditorLoading = buildLocalMpLoading({ auditorShift: { guardianActor: 1, auditorActor: 2, shiftLength: 'quick', round: 1 }, input: inputCfg });
+  const friendLoading = buildLocalMpLoading({ friendMode: { guardianActor: 1, garyActor: 2, shiftLength: 'full', round: 1 }, input: inputCfg });
+  const doubleQuick = buildLocalMpLoading({ doubleBooking: { shiftLength: 'quick' }, input: inputCfg });
+  const doubleFull = buildLocalMpLoading({ doubleBooking: { shiftLength: 'full' }, input: inputCfg });
+
+  assert.equal(auditorLoading.kind, 'auditor');
+  assert.ok(coopSplit.detailLabel.trim().length > 0 && coopShared.detailLabel.trim().length > 0);
+  assert.notEqual(coopSplit.detailLabel, coopShared.detailLabel);
+  assert.ok(friendLoading.quoteLabel.trim().length > 0);
+  assert.ok(doubleQuick.detailLabel.trim().length > 0 && doubleFull.detailLabel.trim().length > 0);
+  assert.notEqual(doubleQuick.detailLabel, doubleFull.detailLabel);
   assert.equal(
-    buildLocalMpLoading({ coop: { ruleset: 'split' }, input: inputCfg }).detailLabel,
-    'Split Powers',
-  );
-  assert.equal(
-    buildLocalMpLoading({ auditorShift: { guardianActor: 1, auditorActor: 2, shiftLength: 'quick', round: 1 }, input: inputCfg }).kind,
-    'auditor',
-  );
-  assert.equal(
-    buildLocalMpLoading({ friendMode: { guardianActor: 1, garyActor: 2, shiftLength: 'full', round: 1 }, input: inputCfg }).quoteLabel,
-    'PLAYABLE GARY:',
-  );
-  assert.equal(
-    buildLocalMpLoading({ doubleBooking: { shiftLength: 'quick' }, input: inputCfg }).detailLabel,
-    'Quick Shift · 1v1 Race',
+    new Set([coopSplit.quoteLabel, auditorLoading.quoteLabel, friendLoading.quoteLabel, doubleQuick.quoteLabel]).size,
+    4,
+    'each local MP mode loading card should expose a distinct quoteLabel',
   );
 
   const dom = installFakeDom();

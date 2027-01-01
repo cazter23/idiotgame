@@ -16,6 +16,15 @@ function stripComments(source: string): string {
   return source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
 }
 
+function staticModuleSpecifiers(code: string): string[] {
+  const specs: string[] = [];
+  const importRe = /(?:^|\n)\s*import\s+(?:type\s+)?(?:[^;'"]*?\sfrom\s+)?['"]([^'"]+)['"]/g;
+  const exportRe = /(?:^|\n)\s*export\s+(?:type\s+)?(?:\*|\{[^}]*\}|[^;'"]*?)\s+from\s+['"]([^'"]+)['"]/g;
+  for (const match of code.matchAll(importRe)) specs.push(match[1]);
+  for (const match of code.matchAll(exportRe)) specs.push(match[1]);
+  return specs;
+}
+
 test('the simulation never imports three.js, other app layers, or touches the page', () => {
   const forbiddenLayer =
     /(?:from\s+|import\s*\(\s*)['"](?:\.\.\/)+(?:app|render|ui|editor|audio|community|cinematics)\//;
@@ -55,10 +64,7 @@ test('the renderer never imports from src/ui/', () => {
 test('mountain view registries keep heavy *-view modules behind dynamic imports', () => {
   for (const file of ['mountain-views.ts', 'mountain-presentation.ts']) {
     const code = stripComments(readFileSync(join(RENDER, file), 'utf8'));
-    const staticImports = Array.from(
-      code.matchAll(/(?:^|\n)\s*import\s+(?:type\s+)?(?:[^;'"]*?\sfrom\s+)?['"]([^'"]+)['"]/g),
-      (match) => match[1],
-    );
+    const staticImports = staticModuleSpecifiers(code);
     const eagerViews = staticImports.filter((spec) => /(?:^|\/)[^/]*-view(?:\.ts)?$/.test(spec));
     assert.deepEqual(eagerViews, [], `${file} statically imports lazy view module(s): ${eagerViews.join(', ')}`);
   }
@@ -89,13 +95,13 @@ test('render/audacity/* modules stay scoped out of unrelated render files', () =
   for (const f of renderFiles) {
     if (f === 'audacity-view.ts' || f.startsWith('audacity/')) continue;
     const code = stripComments(readFileSync(join(RENDER, f), 'utf8'));
-    const staticSpecs = Array.from(
-      code.matchAll(/(?:^|\n)\s*import\s+(?:type\s+)?(?:[^;'"]*?\sfrom\s+)?['"]([^'"]+)['"]/g),
-      (match) => match[1],
-    );
+    const staticSpecs = staticModuleSpecifiers(code);
     const audacityImports = staticSpecs.filter((spec) => /(?:^|\/)audacity\//.test(spec));
     if (audacityImports.length === 0) continue;
-    const heavyImports = audacityImports.filter((spec) => /\/audacity\/(?:campus|office|archive)(?:\.ts)?$/.test(spec));
+    // Every audacity/* module other than the four shared helpers is heavy and must stay inside audacity-view.ts.
+    const heavyImports = audacityImports.filter(
+      (spec) => !/(?:^|\/)audacity\/(?:studio|cast|porch|admissions)(?:\.ts)?$/.test(spec),
+    );
     assert.deepEqual(
       heavyImports,
       [],
@@ -111,10 +117,7 @@ test('render/audacity/* modules stay scoped out of unrelated render files', () =
 
 test('story-runner keeps render/story/* and render/audacity/* behind dynamic imports', () => {
   const code = stripComments(readFileSync(join(import.meta.dirname, '..', 'src', 'app', 'story-runner.ts'), 'utf8'));
-  const staticSpecs = Array.from(
-    code.matchAll(/(?:^|\n)\s*import\s+(?:type\s+)?(?:[^;'"]*?\sfrom\s+)?['"]([^'"]+)['"]/g),
-    (match) => match[1],
-  );
+  const staticSpecs = staticModuleSpecifiers(code);
   const eagerStoryOrAudacity = staticSpecs.filter((spec) => /\/render\/(?:story|audacity)\//.test(spec));
   assert.deepEqual(
     eagerStoryOrAudacity,

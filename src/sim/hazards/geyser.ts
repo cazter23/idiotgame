@@ -209,8 +209,12 @@ export class HotSpringGeyser implements Hazard {
     this.capped = now < this.externalCapUntil || !!cap;
     // Let steam pressure settle for one cycle after the cap sinks so stepping over
     // our own pillar cannot immediately send Gary back to the same vent.
-    const trialCap = this.def.onApproach || this.ctx.gary.trialPhysics;
-    if (trialCap && cap?.phase === 'hold' && Math.abs(this.ctx.gary.x - cap.x) < WIPEOUT.capReleasePx) {
+    const trialCap = this.def.onApproach || this.ctx.garys.some((g) => g.trialPhysics);
+    if (
+      trialCap &&
+      cap?.phase === 'hold' &&
+      this.ctx.garys.some((g) => g.alive && Math.abs(g.x - cap.x) < WIPEOUT.capReleasePx)
+    ) {
       this.ctx.powers.sinkPillar(cap.body);
     }
     if (trialCap && cap?.phase === 'sink') {
@@ -228,7 +232,7 @@ export class HotSpringGeyser implements Hazard {
     let effectiveNow = now - this.pausedMs;
     if (this.def.onApproach) {
       if (this.approachAt === undefined) {
-        if (this.ctx.gary.x < this.def.x - WIPEOUT.approachPx) return;
+        if (!this.ctx.garys.some((g) => g.alive && g.x >= this.def.x - WIPEOUT.approachPx)) return;
         this.approachAt = effectiveNow;
       }
       effectiveNow = effectiveNow - this.approachAt + idle;

@@ -1029,3 +1029,99 @@ test('PromotionAudio.cancelAll() fades active gains before stopping and disconne
     assert.ok(fake.disconnectCount(osc) > 0, 'ended promotion sources should disconnect themselves');
   }
 });
+
+test('PromotionAudio.cancelAll() holds future-scheduled gain nodes at 0 instead of Web Audio default 1.0', async () => {
+  const { PromotionAudio } = await import('../src/audio/promotion');
+  const fake = makeFakeAudioContext();
+  const trackedGains: Array<{
+    events: Array<{ op: string; value: number; time: number }>;
+    heldValue: number | null;
+    ramps: Array<{ value: number; time: number }>;
+  }> = [];
+
+  const origCreateGain = fake.context.createGain.bind(fake.context);
+  fake.context.createGain = () => {
+    const node = origCreateGain() as unknown as {
+      gain: Record<string, unknown>;
+      connect: (dest: unknown) => unknown;
+      disconnect: () => void;
+    };
+    const record = {
+      events: [] as Array<{ op: string; value: number; time: number }>,
+      heldValue: null as number | null,
+      ramps: [] as Array<{ value: number; time: number }>,
+    };
+    // Real Web Audio GainNode.gain defaults to 1.0; simulate timeline evaluation at `now`.
+    let intrinsicValue = 1;
+    const param: Record<string, unknown> = {
+      get value() {
+        return intrinsicValue;
+      },
+      set value(v: number) {
+        intrinsicValue = v;
+        record.events.push({ op: 'value', value: v, time: fake.context.currentTime });
+      },
+      setValueAtTime(v: number, t: number) {
+        record.events.push({ op: 'setValueAtTime', value: v, time: t });
+        if (t <= fake.context.currentTime) intrinsicValue = v;
+      },
+      linearRampToValueAtTime(v: number, t: number) {
+        record.ramps.push({ value: v, time: t });
+        record.events.push({ op: 'linearRampToValueAtTime', value: v, time: t });
+      },
+      exponentialRampToValueAtTime(v: number, t: number) {
+        record.events.push({ op: 'exponentialRampToValueAtTime', value: v, time: t });
+      },
+      setTargetAtTime(v: number, t: number) {
+        record.events.push({ op: 'setTargetAtTime', value: v, time: t });
+      },
+      cancelScheduledValues(t: number) {
+        record.events.push({ op: 'cancelScheduledValues', value: intrinsicValue, time: t });
+      },
+      cancelAndHoldAtTime(t: number) {
+        // Evaluate last setValueAtTime at or before `t` (defaulting to Web Audio's 1.0 if none).
+        let held = 1;
+        for (const ev of record.events) {
+          if (ev.op === 'value' && ev.time <= t) held = ev.value;
+          if (ev.op === 'setValueAtTime' && ev.time <= t) held = ev.value;
+        }
+        record.heldValue = held;
+        record.events.push({ op: 'cancelAndHoldAtTime', value: held, time: t });
+      },
+    };
+    node.gain = param;
+    trackedGains.push(record);
+    return node as unknown as GainNode;
+  };
+
+  const sfxBus = fake.context.createGain();
+  const musicBus = fake.context.createGain();
+  // In real Web Audio, osc.stop(futureTime) does not fire onended synchronously during scheduling.
+  const origCreateOsc = fake.context.createOscillator.bind(fake.context);
+  fake.context.createOscillator = () => {
+    const osc = origCreateOsc();
+    osc.stop = () => {};
+    return osc;
+  };
+  const gainsBeforePlay = trackedGains.length;
+  const promo = new PromotionAudio(fake.context, sfxBus, musicBus);
+  // promotionFlourish schedules future notes at t + 0.085, t + 0.17, t + 0.26, and a bell at t + 0.27.
+  promo.play({ type: 'promotionFlourish' });
+  const envGains = trackedGains.slice(gainsBeforePlay);
+  assert.ok(envGains.length > 0, 'promotionFlourish should allocate envelope gain nodes');
+
+  const hasFutureNote = envGains.some((g) =>
+    g.events.some((e) => e.op === 'setValueAtTime' && e.time > fake.context.currentTime),
+  );
+  assert.ok(hasFutureNote, 'expected at least one future-scheduled note in promotionFlourish');
+
+  promo.cancelAll();
+  for (const g of envGains) {
+    const isFuture = g.events.some((e) => e.op === 'setValueAtTime' && e.time > fake.context.currentTime);
+    if (isFuture) {
+      assert.equal(g.heldValue, 0, 'future-scheduled gain must hold 0 (never default Web Audio gain 1.0)');
+    } else {
+      assert.ok(g.heldValue !== null && g.heldValue <= 0.0001, `immediate gain must stay quiet, got ${g.heldValue}`);
+    }
+  }
+});

@@ -26,6 +26,7 @@ export class EditorContextToolbar {
   readonly element: HTMLDivElement;
   private contextAnchor: { x: number; y: number } | null = null;
   private lastContextSig = '';
+  private currentFocusX = 0;
 
   constructor(private readonly cb: ContextToolbarCallbacks) {
     this.element = document.createElement('div');
@@ -70,6 +71,7 @@ export class EditorContextToolbar {
         ? `${entry?.label ?? single.kind}${single.locked ? ' · Locked' : ''}`
         : `${items.length} Objects Selected${anyLocked ? ` · ${lockedCount} locked` : ''}`;
       if (single) {
+        this.currentFocusX = single.x;
         sig += `|${single.kind}|${single.locked ? 1 : 0}`;
         actionsHtml = `
           <button type="button" class="ed-ctx-btn" data-act="focus" title="Focus camera (F)">${uiIcon('target')}<span>Focus</span></button>
@@ -79,7 +81,7 @@ export class EditorContextToolbar {
           <button type="button" class="ed-ctx-btn is-danger" data-act="delete" title="Delete (Del)"${single.locked ? ' disabled' : ''}>${uiIcon('trash')}<span>Delete</span></button>`;
         bind = (toolbar) => {
           toolbar.querySelector<HTMLButtonElement>('[data-act="focus"]')?.addEventListener('click', () => {
-            this.cb.onFocusX(single.x);
+            this.cb.onFocusX(this.currentFocusX);
           });
           toolbar.querySelector<HTMLButtonElement>('[data-act="repeat"]')?.addEventListener('click', () => {
             if (single.locked) return;
@@ -102,7 +104,7 @@ export class EditorContextToolbar {
           });
         };
       } else {
-        const cx = items.reduce((sum, it) => sum + it.x, 0) / items.length;
+        this.currentFocusX = items.reduce((sum, it) => sum + it.x, 0) / items.length;
         actionsHtml = `
           <button type="button" class="ed-ctx-btn" data-act="focus" title="Focus camera (F)">${uiIcon('target')}<span>Focus</span></button>
           <button type="button" class="ed-ctx-btn" data-act="lock" title="Lock selected group"${allLocked ? ' disabled' : ''}>${uiIcon('sliders')}<span>Lock</span></button>
@@ -111,7 +113,7 @@ export class EditorContextToolbar {
           <button type="button" class="ed-ctx-btn is-danger" data-act="delete" title="Delete unlocked objects (Del)"${allLocked ? ' disabled' : ''}>${uiIcon('trash')}<span>Delete</span></button>`;
         bind = (toolbar) => {
           toolbar.querySelector<HTMLButtonElement>('[data-act="focus"]')?.addEventListener('click', () => {
-            this.cb.onFocusX(cx);
+            this.cb.onFocusX(this.currentFocusX);
           });
           toolbar.querySelector<HTMLButtonElement>('[data-act="lock"]')?.addEventListener('click', () => {
             this.cb.onCue?.('paper');
@@ -144,13 +146,13 @@ export class EditorContextToolbar {
       sig = `node|${nodeIndices.join(',')}|${state.doc.surface.length}`;
       accent = '#2f9e95';
       label = pts.length === 1 ? `Terrain Node #${pts[0].idx + 1}` : `${pts.length} Terrain Nodes`;
-      const focusX = pts.reduce((sum, e) => sum + (e.pt?.x ?? 0), 0) / pts.length;
+      this.currentFocusX = pts.reduce((sum, e) => sum + (e.pt?.x ?? 0), 0) / pts.length;
       actionsHtml = `
         <button type="button" class="ed-ctx-btn" data-act="focus" title="Focus camera (F)">${uiIcon('target')}<span>Focus</span></button>
         <button type="button" class="ed-ctx-btn is-danger" data-act="delete" title="Delete terrain node(s) (Del)"${canDelete ? '' : ' disabled'}>${uiIcon('trash')}<span>Delete</span></button>`;
       bind = (toolbar) => {
         toolbar.querySelector<HTMLButtonElement>('[data-act="focus"]')?.addEventListener('click', () => {
-          this.cb.onFocusX(focusX);
+          this.cb.onFocusX(this.currentFocusX);
         });
         toolbar.querySelector<HTMLButtonElement>('[data-act="delete"]')?.addEventListener('click', () => {
           if (!canDelete) return;
@@ -167,13 +169,14 @@ export class EditorContextToolbar {
         });
       };
     } else {
+      this.currentFocusX = state.doc.summitX;
       sig = 'summit';
       accent = '#f2b84b';
       label = 'Summit & Sun';
       actionsHtml = `<button type="button" class="ed-ctx-btn" data-act="focus" title="Focus camera (F)">${uiIcon('target')}<span>Focus Summit</span></button>`;
       bind = (toolbar) => {
         toolbar.querySelector<HTMLButtonElement>('[data-act="focus"]')?.addEventListener('click', () => {
-          this.cb.onFocusX(state.doc.summitX);
+          this.cb.onFocusX(this.currentFocusX);
         });
       };
     }

@@ -101,4 +101,4 @@ launcher/    Go single-binary desktop wrapper (embeds dist/, serves locally, ope
 See `docs/ideas.md` for the active roadmap (Night Shift / Mountain #7+ expansion, Cloudflare Worker + D1 deployment for Online Leaderboards & Verified Replays, and Field Architect upgrades).
 
 - **Performance:** monitor draw calls, shadow map & mobile perf with `?fps` as new mountains/hazards are added, and verify `npm run build` keeps all `*-view` chunks lazily split.
-- **Open content ideas:** Night Shift expansion (Gravity Tide + Earth-to-Moon 6-stage arc), Daily Shift / Weekly Heaven HR Dispatch, multi-target Field Architect trigger wiring, and live Cloudflare D1 Sunset Sprint leaderboards/ghosts.
+- **Open content ideas:** Night Shift expansion (Gravity Tide + Earth-to-Moon 6-stage arc), Daily Shift / Weekly Heaven HR Dispatch, and live Cloudflare D1 Sunset Sprint leaderboards/ghosts.

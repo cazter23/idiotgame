@@ -50,16 +50,24 @@ export async function requestCommunityJson<T>(
   options: CommunityRequestOptions,
 ): Promise<T> {
   const identity = getCommunityIdentity();
+  const normalized = new Headers(init.headers);
   const headers: Record<string, string> = {
-    Accept: 'application/json',
-    'X-KGA-Device': identity.deviceId,
-    ...(init.headers as Record<string, string> | undefined),
+    Accept: normalized.get('accept') ?? 'application/json',
+    'X-KGA-Device': normalized.get('x-kga-device') ?? identity.deviceId,
   };
-  if (init.body !== undefined && !headers['Content-Type']) {
+  normalized.forEach((value, key) => {
+    if (key === 'accept' || key === 'x-kga-device' || key === 'content-type' || key === 'authorization') return;
+    headers[key] = value;
+  });
+  const contentType = normalized.get('content-type');
+  if (contentType) {
+    headers['Content-Type'] = contentType;
+  } else if (init.body !== undefined) {
     headers['Content-Type'] = 'application/json';
   }
-  if (identity.token) {
-    headers.Authorization = `Bearer ${identity.token}`;
+  const authorization = identity.token ? `Bearer ${identity.token}` : normalized.get('authorization');
+  if (authorization) {
+    headers.Authorization = authorization;
   }
 
   const timeoutMs = options.timeoutMs ?? COMMUNITY_REQUEST_TIMEOUT_MS;

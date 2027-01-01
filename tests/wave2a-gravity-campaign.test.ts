@@ -13,6 +13,7 @@ import {
 } from '../src/sim/citations';
 import { ENERGY, GARY, POWERS, TICK_MS } from '../src/sim/config';
 import { WingedHallMonitor } from '../src/sim/hazards/hall-monitor';
+import { LavaVent } from '../src/sim/hazards/lava-bomb';
 import { audacity } from '../src/sim/levels/mt-audacity';
 import { computeCareerRank, getNextRankProgress } from '../src/sim/progression';
 import { Ragdoll } from '../src/sim/ragdoll';
@@ -162,6 +163,46 @@ test('ballistic glance lookahead and Hall Monitor punt velocity stay finite unde
   }
 });
 
+test('LavaVent launchVelocity and arcPoints adapt to live Matter gravity including low, heavy, zero, and negative', () => {
+  const level = makeTestLevel({
+    lavaVents: [{ x: 300, targetOffsetX: 200, fromX: 0, toX: 800 }],
+  });
+  const sim = new Sim({ level, seed: SEED });
+  const vent = sim.hazardsOf(LavaVent)[0];
+  assert.ok(vent, 'expected LavaVent hazard');
+
+  sim.engine.gravity.y = 1;
+  const normal = vent.launchVelocity();
+  sim.engine.gravity.y = 0.25;
+  const low = vent.launchVelocity();
+  sim.engine.gravity.y = 2;
+  const heavy = vent.launchVelocity();
+
+  assert.ok(heavy.vy < normal.vy && normal.vy < low.vy, 'higher gravity requires a steeper upward initial vy');
+  assert.ok(vent.arcPoints()[7].y < 0 || Number.isFinite(vent.arcPoints()[7].y));
+
+  // Verify the midpoint height adapts cleanly between low and heavy gravity.
+  sim.engine.gravity.y = 0.25;
+  const lowArc = vent.arcPoints();
+  sim.engine.gravity.y = 2;
+  const heavyArc = vent.arcPoints();
+  const mid = Math.floor(lowArc.length / 2);
+  assert.ok(heavyArc[mid].y < lowArc[mid].y, 'heavy gravity arc should peak higher to hit the same target');
+
+  // Zero and negative gravity degrade gracefully to a straight linear trajectory (g = 0).
+  const start = vent.launchPos;
+  const end = vent.targetPos;
+  for (const g of [0, -0.5]) {
+    sim.engine.gravity.y = g;
+    const v = vent.launchVelocity();
+    const expectedVy = (end.y - start.y) / v.ticks;
+    assert.ok(Math.abs(v.vy - expectedVy) < 1e-6, `gravity.y=${g} should yield linear vy`);
+    const arc = vent.arcPoints();
+    assert.ok(arc.every((pt) => Number.isFinite(pt.x) && Number.isFinite(pt.y)));
+    assert.ok(Math.abs(arc[arc.length - 1].y - end.y) < 1e-6, `gravity.y=${g} arc should land at target y`);
+  }
+});
+
 // ------------------------------------------------------------------ 2. Campaign-scoped progression & citations
 
 test('a synthetic 7th Night Shift level outside DAY_SHIFT_CAMPAIGN does not break Day Shift citations or ranks', () => {
@@ -199,6 +240,11 @@ test('a synthetic 7th Night Shift level outside DAY_SHIFT_CAMPAIGN does not brea
   assert.equal(computeCareerRank(dayShiftCleared, bronzeAllDayShift, withNightShift).rank, 7);
   assert.equal(computeCareerRank(dayShiftCleared, goldAllDayShift, withNightShift).rank, 8);
   assert.equal(computeCareerRank(dayShiftCleared, deityAllDayShift, withNightShift).rank, 9);
+
+  // If allLevelIds has no Day Shift levels at all, computeCareerRank matches getNextRankProgress fallback.
+  assert.equal(computeCareerRank(dayShiftCleared, bronzeAllDayShift, ['mt-moonshot']).rank, 7);
+  assert.equal(computeCareerRank(dayShiftCleared, goldAllDayShift, ['mt-moonshot']).rank, 8);
+  assert.equal(computeCareerRank(dayShiftCleared, deityAllDayShift, ['mt-moonshot']).rank, 9);
 
   const nextProg = getNextRankProgress(dayShiftCleared, bronzeAllDayShift, withNightShift);
   assert.ok(nextProg);

@@ -156,8 +156,17 @@ func TestServerSetsTimeouts(t *testing.T) {
 }
 
 func TestAssetsAreReadOnlyAndSafe(t *testing.T) {
-	srv := serve(t)
+	handler, err := newGameHandler(fstest.MapFS{
+		"index.html":                &fstest.MapFile{Data: []byte("<html>Keep Gary Alive</html>")},
+		".gitkeep":                  &fstest.MapFile{Data: []byte("")},
+		"assets/index-Ab12Cd34.js":  &fstest.MapFile{Data: []byte("console.log(1)")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(handler)
 	defer srv.Close()
+
 	res, err := http.Post(srv.URL+"/", "text/plain", strings.NewReader("x"))
 	if err != nil {
 		t.Fatal(err)
@@ -166,20 +175,39 @@ func TestAssetsAreReadOnlyAndSafe(t *testing.T) {
 	if res.StatusCode != http.StatusMethodNotAllowed {
 		t.Fatalf("POST should be refused, got %d", res.StatusCode)
 	}
-	res, err = http.Get(srv.URL + "/assets/does-not-exist.js")
+	if allow := res.Header.Get("Allow"); allow != "GET, HEAD" {
+		t.Fatalf("405 Allow header = %q, want %q", allow, "GET, HEAD")
+	}
+
+	for _, missing := range []string{"/assets/does-not-exist.js", "/assets/missing-Ab12Cd34.js"} {
+		res, err = http.Get(srv.URL + missing)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != http.StatusNotFound {
+			t.Fatalf("%s should be a 404, got %d", missing, res.StatusCode)
+		}
+		if cc := res.Header.Get("Cache-Control"); cc != "no-cache" {
+			t.Fatalf("%s Cache-Control = %q, want no-cache", missing, cc)
+		}
+	}
+
+	res, err = http.Get(srv.URL + "/.gitkeep")
 	if err != nil {
 		t.Fatal(err)
 	}
 	res.Body.Close()
 	if res.StatusCode != http.StatusNotFound {
-		t.Fatalf("a missing asset should be a 404, got %d", res.StatusCode)
+		t.Fatalf("/.gitkeep should be a 404, got %d", res.StatusCode)
 	}
+
 	res, err = http.Get(srv.URL + "/../../etc/passwd")
 	if err != nil {
 		t.Fatal(err)
 	}
 	res.Body.Close()
-	if res.StatusCode == 200 {
+	if res.StatusCode == http.StatusOK {
 		t.Fatal("path traversal must not succeed")
 	}
 }

@@ -129,7 +129,7 @@ function envApiBaseUrl(): string {
 }
 
 function normalizeOrigin(raw: string | undefined): string {
-  if (!raw) return '';
+  if (typeof raw !== 'string') return '';
   const trimmed = raw.trim();
   if (!/^https?:\/\//i.test(trimmed)) return '';
   try {
@@ -166,11 +166,28 @@ function envAllowedHostOrigins(): string[] {
 }
 
 function sanitizeApiBase(raw: string | undefined): string {
-  if (!raw) return '';
+  if (typeof raw !== 'string') return '';
   const trimmed = raw.trim().replace(/\/+$/, '');
-  if (!trimmed) return '';
+  if (!trimmed || /[\u0000-\u0020\u007f]/.test(trimmed)) return '';
   if (trimmed.startsWith('//') || trimmed.startsWith('/\\')) return '';
-  if (trimmed.startsWith('/')) return trimmed.includes('\\') || /[?#]/.test(trimmed) ? '' : trimmed;
+  if (trimmed.startsWith('/')) {
+    if (trimmed.includes('\\') || /[?#]/.test(trimmed)) return '';
+    try {
+      const parsed = new URL(trimmed, 'https://placeholder.invalid');
+      if (
+        parsed.origin !== 'https://placeholder.invalid' ||
+        parsed.username ||
+        parsed.password ||
+        parsed.search ||
+        parsed.hash
+      ) {
+        return '';
+      }
+      return trimmed;
+    } catch {
+      return '';
+    }
+  }
   if (/^https?:\/\//i.test(trimmed)) {
     try {
       const parsed = new URL(trimmed);
@@ -187,7 +204,7 @@ function sanitizeApiBase(raw: string | undefined): string {
 }
 
 function sanitizeOrigin(raw: string | undefined): string {
-  if (!raw) return '';
+  if (typeof raw !== 'string') return '';
   try {
     const parsed = new URL(raw.trim());
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';

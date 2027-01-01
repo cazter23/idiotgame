@@ -49,6 +49,7 @@ export interface PublishFlowContext {
 export class PublishFlow {
   private verifyTainted = false;
   private clearCheckResultValue: { passed: boolean; clearTimeMs?: number } | null = null;
+  private publishing = false;
 
   constructor(private readonly ctx: PublishFlowContext) {}
 
@@ -140,71 +141,79 @@ export class PublishFlow {
     description: string;
     allowRemix: boolean;
   }): Promise<CommunityCourseDetail> {
-    const creatorClearMs = this.ctx.doc.clearTimeMs;
-    if (!this.ctx.doc.verified || typeof creatorClearMs !== 'number' || creatorClearMs <= 0) {
-      throw new Error('Pass HR Clear Check before publishing to the Community Board.');
+    if (this.publishing) {
+      throw new Error('A publish request is already in progress.');
     }
-    const errors = this.ctx.issues.filter((i) => i.severity === 'error');
-    if (errors.length > 0) {
-      throw new Error(`Fix ${errors.length} validation error${errors.length === 1 ? '' : 's'} first.`);
+    this.publishing = true;
+    try {
+      const creatorClearMs = this.ctx.doc.clearTimeMs;
+      if (!this.ctx.doc.verified || typeof creatorClearMs !== 'number' || creatorClearMs <= 0) {
+        throw new Error('Pass HR Clear Check before publishing to the Community Board.');
+      }
+      const errors = this.ctx.issues.filter((i) => i.severity === 'error');
+      if (errors.length > 0) {
+        throw new Error(`Fix ${errors.length} validation error${errors.length === 1 ? '' : 's'} first.`);
+      }
+      const handle = setLocalHandle(opts.author);
+      const previousVisibleAuthor = this.ctx.doc.author?.trim();
+      const nextDoc = cloneCustomLevel(this.ctx.doc);
+      nextDoc.name = opts.title.trim() || nextDoc.name;
+      nextDoc.author = handle;
+      if (!nextDoc.remixOf && previousVisibleAuthor && previousVisibleAuthor !== handle) {
+        const remix: CustomRemixSource = { author: previousVisibleAuthor };
+        const originalTitle = this.ctx.doc.name?.trim();
+        if (originalTitle) remix.title = originalTitle;
+        nextDoc.remixOf = remix;
+      }
+      const normalizedDoc = normalizeCustomLevel(nextDoc);
+      const saveRes = this.ctx.store.save(normalizedDoc);
+      this.ctx.setStorageAvailable(
+        saveRes.ok ? this.ctx.store.isStorageAvailable() : saveRes.error.storageAvailable,
+      );
+      if (!saveRes.ok) throw new Error(saveRes.error.message);
+      this.ctx.setDoc(normalizedDoc);
+      this.ctx.setBlueprints(this.ctx.store.list());
+      this.ctx.history.markSaved(this.ctx.doc);
+      this.ctx.autosaveCurrent();
+      const publishedDoc = this.ctx.doc;
+      const publishedDocId = publishedDoc.id;
+      const publishedRevision = this.ctx.docRevision?.();
+      const code = encodeCustomLevel(publishedDoc);
+      const published = await getCommunityService().publishCourse({
+        existingId: saveRes.value.publishedCourseId,
+        title: publishedDoc.name,
+        author: handle,
+        description: opts.description,
+        code,
+        theme: publishedDoc.theme,
+        loadout: [...publishedDoc.loadout],
+        lockedLoadout: Boolean(publishedDoc.lockedLoadout),
+        lengthPx: Math.round(publishedDoc.summitX),
+        itemCount: publishedDoc.items.length,
+        allowRemix: opts.allowRemix,
+        creatorClearMs,
+        physicsVersion: COMMUNITY_PHYSICS_VERSION,
+        codecVersion: COMMUNITY_CODEC_VERSION,
+      });
+      const docChangedDuringPublish =
+        this.ctx.destroyed ||
+        this.ctx.doc.id !== publishedDocId ||
+        this.ctx.doc !== publishedDoc ||
+        (publishedRevision !== undefined && this.ctx.docRevision?.() !== publishedRevision);
+      if (docChangedDuringPublish) return published;
+      const markRes = this.ctx.store.markPublished(publishedDocId, published.id, published.shortCode);
+      if (!markRes.ok) {
+        this.ctx.setStorageAvailable(markRes.error.storageAvailable);
+        this.ctx.showToast(`Published as #${published.shortCode}, but local publish link could not be saved.`);
+      }
+      this.ctx.setBlueprints(this.ctx.store.list());
+      this.ctx.history.markSaved(this.ctx.doc);
+      this.ctx.cue('stamp');
+      this.ctx.syncAll();
+      if (markRes.ok) this.ctx.showToast(`Published as #${published.shortCode}!`);
+      return published;
+    } finally {
+      this.publishing = false;
     }
-    const handle = setLocalHandle(opts.author);
-    const previousVisibleAuthor = this.ctx.doc.author?.trim();
-    const nextDoc = cloneCustomLevel(this.ctx.doc);
-    nextDoc.name = opts.title.trim() || nextDoc.name;
-    nextDoc.author = handle;
-    if (!nextDoc.remixOf && previousVisibleAuthor && previousVisibleAuthor !== handle) {
-      const remix: CustomRemixSource = { author: previousVisibleAuthor };
-      const originalTitle = this.ctx.doc.name?.trim();
-      if (originalTitle) remix.title = originalTitle;
-      nextDoc.remixOf = remix;
-    }
-    const normalizedDoc = normalizeCustomLevel(nextDoc);
-    const saveRes = this.ctx.store.save(normalizedDoc);
-    this.ctx.setStorageAvailable(
-      saveRes.ok ? this.ctx.store.isStorageAvailable() : saveRes.error.storageAvailable,
-    );
-    if (!saveRes.ok) throw new Error(saveRes.error.message);
-    this.ctx.setDoc(normalizedDoc);
-    this.ctx.setBlueprints(this.ctx.store.list());
-    this.ctx.history.markSaved(this.ctx.doc);
-    this.ctx.autosaveCurrent();
-    const publishedDoc = this.ctx.doc;
-    const publishedDocId = publishedDoc.id;
-    const publishedRevision = this.ctx.docRevision?.();
-    const code = encodeCustomLevel(publishedDoc);
-    const published = await getCommunityService().publishCourse({
-      existingId: saveRes.value.publishedCourseId,
-      title: publishedDoc.name,
-      author: handle,
-      description: opts.description,
-      code,
-      theme: publishedDoc.theme,
-      loadout: [...publishedDoc.loadout],
-      lockedLoadout: Boolean(publishedDoc.lockedLoadout),
-      lengthPx: Math.round(publishedDoc.summitX),
-      itemCount: publishedDoc.items.length,
-      allowRemix: opts.allowRemix,
-      creatorClearMs,
-      physicsVersion: COMMUNITY_PHYSICS_VERSION,
-      codecVersion: COMMUNITY_CODEC_VERSION,
-    });
-    const docChangedDuringPublish =
-      this.ctx.destroyed ||
-      this.ctx.doc.id !== publishedDocId ||
-      this.ctx.doc !== publishedDoc ||
-      (publishedRevision !== undefined && this.ctx.docRevision?.() !== publishedRevision);
-    if (docChangedDuringPublish) return published;
-    const markRes = this.ctx.store.markPublished(publishedDocId, published.id, published.shortCode);
-    if (!markRes.ok) {
-      this.ctx.setStorageAvailable(markRes.error.storageAvailable);
-      this.ctx.showToast(`Published as #${published.shortCode}, but local publish link could not be saved.`);
-    }
-    this.ctx.setBlueprints(this.ctx.store.list());
-    this.ctx.history.markSaved(this.ctx.doc);
-    this.ctx.cue('stamp');
-    this.ctx.syncAll();
-    if (markRes.ok) this.ctx.showToast(`Published as #${published.shortCode}!`);
-    return published;
   }
 }

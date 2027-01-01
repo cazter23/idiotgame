@@ -148,6 +148,8 @@ test('Gary.respawn resets stale position/flags and Sim.respawn clears triggerPad
   g.engaging = true;
   g.panicking = true;
   g.drive = 4.5;
+  g.facing = -1;
+  g.miracleSurgeUntil = sim.now + 5000;
   (g as unknown as { stuckMs: number }).stuckMs = 1500;
 
   g.respawn(240, 1760, sim.now);
@@ -157,6 +159,8 @@ test('Gary.respawn resets stale position/flags and Sim.respawn clears triggerPad
   assert.equal(g.engaging, false);
   assert.equal(g.panicking, false);
   assert.equal(g.drive, null);
+  assert.equal(g.facing, 1);
+  assert.equal(g.miracleSurgeUntil, 0);
   assert.equal(g.body.angularVelocity, 0);
   assert.equal((g as unknown as { stuckMs: number }).stuckMs, 0);
 

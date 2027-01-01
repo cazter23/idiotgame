@@ -112,7 +112,6 @@ const midiToHz = (midi: number) => 440 * 2 ** ((midi - 69) / 12);
  */
 export class PromotionAudio {
   private readonly activeSources = new Set<AudioScheduledSourceNode>();
-  private readonly activeNodes = new Set<AudioNode>();
   private readonly activeGains = new Set<GainNode>();
   private ducked = false;
   private savedMusicGain: number | null = null;
@@ -172,7 +171,6 @@ export class PromotionAudio {
     // Each source's onended disconnects its chain after the short fade-out tail finishes.
     this.activeGains.clear();
     this.activeSources.clear();
-    this.activeNodes.clear();
   }
 
   play(cue: PromotionAudioCue) {
@@ -369,7 +367,6 @@ export class PromotionAudio {
 
   private track(src: AudioScheduledSourceNode, nodes: AudioNode[], gain?: GainNode) {
     this.activeSources.add(src);
-    for (const n of nodes) this.activeNodes.add(n);
     if (gain) this.activeGains.add(gain);
     src.onended = () => {
       this.activeSources.delete(src);
@@ -380,7 +377,6 @@ export class PromotionAudio {
         // Already disconnected.
       }
       for (const n of nodes) {
-        this.activeNodes.delete(n);
         try {
           n.disconnect();
         } catch {
@@ -401,6 +397,8 @@ export class PromotionAudio {
   ) {
     const osc = this.context.createOscillator();
     const env = this.context.createGain();
+    env.gain.value = 0;
+    env.gain.setValueAtTime(0, this.context.currentTime);
     osc.type = type;
     osc.frequency.setValueAtTime(Math.max(24, f0), t);
     if (f1 > 0 && f1 !== f0) {
@@ -448,6 +446,8 @@ export class PromotionAudio {
     const src = this.context.createBufferSource();
     src.buffer = buf;
     const env = this.context.createGain();
+    env.gain.value = 0;
+    env.gain.setValueAtTime(0, this.context.currentTime);
     env.gain.setValueAtTime(0.0001, t);
     env.gain.linearRampToValueAtTime(peak, t + Math.min(attack, dur * 0.35));
     env.gain.exponentialRampToValueAtTime(0.0001, t + dur);

@@ -111,7 +111,7 @@ export class Fx {
   private splats: Splat[] = [];
   /** Small splats from ragdoll bounces this death. Capped: a little splat, not a lot. */
   private thudSplats = 0;
-  private bubbleT = 0;
+  private bubbleTimers: [number, number] = [0, 0];
   private windRibbonT = 0;
   private heelTimers: [number, number] = [0, 0];
   private surfTimers: [number, number] = [0, 0];
@@ -120,7 +120,7 @@ export class Fx {
   private sweatTimers: [number, number] = [0, 0];
   private sweatGap = 0.3;
   private zealStreakTimers: [number, number] = [0, 0];
-  private sizzleT = 0;
+  private sizzleTimers: [number, number] = [0, 0];
   private singeSmokeT = 0;
   private flagSparklerT = 0;
   private flagSparklerUntil = 0;
@@ -376,7 +376,8 @@ export class Fx {
     this.sweatTimers = [0, 0];
     this.sweatGap = 0.3;
     this.zealStreakTimers = [0, 0];
-    this.sizzleT = 0;
+    this.bubbleTimers = [0, 0];
+    this.sizzleTimers = [0, 0];
     this.singeSmokeT = 0;
     this.flagSparklerT = 0;
     this.flagSparklerUntil = 0;
@@ -853,61 +854,65 @@ export class Fx {
 
   update(dt: number, sim: Sim, contact?: FootContact, contact2?: FootContact) {
     updateBoulderTrailFx(this.host, dt, sim);
-    const rd = sim.ragdoll;
-    if (rd?.kind === 'drowned') {
-      this.bubbleT += dt;
-      if (this.bubbleT > 0.3) {
-        this.bubbleT = 0;
-        const h = rd.parts.head.position;
-        const pond = sim.level.ponds.find((p) => h.x >= p.x1 && h.x <= p.x2);
-        if (pond) this.bubble(toX(h.x), toY(h.y), toY(pond.surfaceY), 2);
-        else this.puff(toX(h.x), toY(h.y), 0.4, 1, 0xbfe6ff, 0.5);
-      }
-    }
-    // Sizzling charcoal smoke & occasional ember spark rising from toasted/smitten ragdolls.
-    if (
-      this.quality !== 'low' &&
-      rd &&
-      (rd.kind === 'toasted' || rd.kind === 'smitten') &&
-      sim.now - rd.bornAt < 2400
-    ) {
-      this.sizzleT += dt;
-      if (this.sizzleT >= 0.18) {
-        this.sizzleT = 0;
-        const p = rd.pelvis;
-        const px = toX(p.x);
-        const py = toY(p.y);
-        this.spawnPuff(
-          px + (Math.random() - 0.5) * 0.35,
-          py + 0.15,
-          0.35,
-          (Math.random() - 0.5) * 0.5,
-          1.35 + Math.random() * 0.6,
-          0,
-          0x3d363b,
-          0.72 + Math.random() * 0.28,
-          1.5,
-          0.65,
-        );
-        if (rd.kind === 'toasted' && !isReducedMotionEnabled() && Math.random() < 0.55) {
-          this.spawnStreak('chip', {
-            x: px + (Math.random() - 0.5) * 0.3,
-            y: py + 0.12,
-            z: 0.45,
-            vx: (Math.random() - 0.5) * 2.2,
-            vy: 1.6 + Math.random() * 1.8,
-            sx: 0.35,
-            sy: 0.35,
-            sz: 1,
-            color: 0xff9d3b,
-            opacity: 0.85,
-            maxLife: 0.34,
-            gravity: 6,
-          });
+    for (let slot = 0; slot < 2; slot++) {
+      const rd = slot === 0 ? sim.ragdoll : sim.ragdoll2;
+      if (rd?.kind === 'drowned') {
+        this.bubbleTimers[slot] += dt;
+        if (this.bubbleTimers[slot] > 0.3) {
+          this.bubbleTimers[slot] = 0;
+          const h = rd.parts.head.position;
+          const pond = sim.level.ponds.find((p) => h.x >= p.x1 && h.x <= p.x2);
+          if (pond) this.bubble(toX(h.x), toY(h.y), toY(pond.surfaceY), 2);
+          else this.puff(toX(h.x), toY(h.y), 0.4, 1, 0xbfe6ff, 0.5);
         }
+      } else {
+        this.bubbleTimers[slot] = 0;
       }
-    } else {
-      this.sizzleT = 0;
+      // Sizzling charcoal smoke & occasional ember spark rising from toasted/smitten ragdolls.
+      if (
+        this.quality !== 'low' &&
+        rd &&
+        (rd.kind === 'toasted' || rd.kind === 'smitten') &&
+        sim.now - rd.bornAt < 2400
+      ) {
+        this.sizzleTimers[slot] += dt;
+        if (this.sizzleTimers[slot] >= 0.18) {
+          this.sizzleTimers[slot] = 0;
+          const p = rd.pelvis;
+          const px = toX(p.x);
+          const py = toY(p.y);
+          this.spawnPuff(
+            px + (Math.random() - 0.5) * 0.35,
+            py + 0.15,
+            0.35,
+            (Math.random() - 0.5) * 0.5,
+            1.35 + Math.random() * 0.6,
+            0,
+            0x3d363b,
+            0.72 + Math.random() * 0.28,
+            1.5,
+            0.65,
+          );
+          if (rd.kind === 'toasted' && !isReducedMotionEnabled() && Math.random() < 0.55) {
+            this.spawnStreak('chip', {
+              x: px + (Math.random() - 0.5) * 0.3,
+              y: py + 0.12,
+              z: 0.45,
+              vx: (Math.random() - 0.5) * 2.2,
+              vy: 1.6 + Math.random() * 1.8,
+              sx: 0.35,
+              sy: 0.35,
+              sz: 1,
+              color: 0xff9d3b,
+              opacity: 0.85,
+              maxLife: 0.34,
+              gravity: 6,
+            });
+          }
+        }
+      } else {
+        this.sizzleTimers[slot] = 0;
+      }
     }
     // Harmless happy singe-smoke wisps rising from Gary's beanie after booping the giant sun.
     if (
@@ -1032,7 +1037,7 @@ export class Fx {
     const reduced = isReducedMotionEnabled();
     for (let slot = 0; slot < Math.min(2, garys.length); slot++) {
       const g = garys[slot];
-      const slotRd = slot === 1 ? sim.ragdoll2 : rd;
+      const slotRd = slot === 1 ? sim.ragdoll2 : sim.ragdoll;
       const moving = Math.abs(g.drive ?? g.body.velocity.x) > 0.25;
       if (
         sim.mode === 'sprint' &&

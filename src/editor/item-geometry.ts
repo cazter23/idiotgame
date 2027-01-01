@@ -15,6 +15,7 @@ import {
   NON_HAZARD_ITEM_KINDS,
   PHASE_STAGGER_ITEM_KINDS,
   getRegisteredItemSpan,
+  getValidationItemSpan,
 } from '../sim/custom-registry';
 import type { Pt } from '../sim/level';
 import type { RepeatAlign } from './settings';
@@ -164,7 +165,7 @@ export function getItemHalfSpan(item: CustomItem): number {
 }
 
 export function getGhostWarning(item: CustomItem, doc: CustomLevelDoc): string | null {
-  const span = getEditorItemSpan(item);
+  const span = getValidationItemSpan(item);
   if (!NON_HAZARD_SET.has(item.kind)) {
     if (span.x1 < CUSTOM_LIMITS.minClearanceFromStart) return 'BASE CAMP ZONE';
     if (span.x2 > doc.summitX - CUSTOM_LIMITS.minClearanceFromSummit) return 'SUMMIT ZONE';

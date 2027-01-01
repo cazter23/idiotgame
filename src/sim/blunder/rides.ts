@@ -137,7 +137,8 @@ function tickBarrelFor(h: BlunderHost, g: Sim['gary'], slot: 1 | 2, now: number)
     g.y > (slot === 2 ? h.sim.heightAt(blunder.barrel.startX) - 23 : r.barrelY) - 60;
   if (canMount) {
     r.ride = 'barrel';
-    if (h.barrelChockBrokenAt < 0) h.barrelChockBrokenAt = now;
+    // Only slot 1 breaks the shared chock so P2 arriving first cannot lock P1 out in Double Booking.
+    if (slot === 1 && h.barrelChockBrokenAt < 0) h.barrelChockBrokenAt = now;
     const cy = h.sim.heightAt(blunder.barrel.startX);
     r.barrelX = r.previousBarrelX = g.x;
     r.barrelY = r.previousBarrelY = cy - 23;

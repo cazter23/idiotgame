@@ -19,10 +19,15 @@ export interface DebugState {
   respawnAt: number | null;
   deadAt: number | null;
   pendingShrine: { until: number; helper: PowerKind; clutch: boolean; actor?: PlayerSlot } | null;
+  pendingShrine2: { until: number; helper: PowerKind; clutch: boolean; actor?: PlayerSlot } | null;
   peril: PerilState;
+  peril2: PerilState;
   lastPowerAt: number;
+  lastPowerByActor: Record<PlayerSlot, { at: number; kind: PowerKind }>;
   synergyLastTailwindZealAt: number;
   synergyLastSurfCalloutAt: number;
+  synergyLastClutchAt: number;
+  synergyLastClutchAtByActor?: Record<PlayerSlot, number>;
   lastGhostSampleAt: number;
   buildShrine(now: number, helper: PowerKind, clutch?: boolean): void;
   win(now: number): void;
@@ -34,6 +39,7 @@ export interface DebugHost extends Omit<Ctx, 'now' | 'killGary'> {
   killGary(cause: string, kind: DeathKind, targetOrForce?: Gary | boolean, forceArg?: boolean): void;
   tainted: boolean;
   ragdoll: Ragdoll | null;
+  ragdoll2?: Ragdoll | null;
   readonly directors: readonly MountainDirector[];
   readonly worldRules?: readonly WorldRuleInstance[];
   readonly firedQuipAt?: Map<number, number>;
@@ -142,17 +148,25 @@ export function debugSetClock(host: DebugHost, state: DebugState, ms: number): v
   for (const g of host.garys) g.resyncClock(next, prevNow);
   host.powers.resyncClock(next, prevNow);
   state.lastPowerAt = -1e9;
+  state.lastPowerByActor[1].at = -1e9;
+  state.lastPowerByActor[2].at = -1e9;
   state.synergyLastTailwindZealAt = -1e9;
   state.synergyLastSurfCalloutAt = -1e9;
+  state.synergyLastClutchAt = -1e9;
+  if (state.synergyLastClutchAtByActor) {
+    state.synergyLastClutchAtByActor[1] = -1e9;
+    state.synergyLastClutchAtByActor[2] = -1e9;
+  }
   state.lastGhostSampleAt = next;
   if (state.respawnAt !== null) {
     state.respawnAt = next + Math.max(0, state.respawnAt - prevNow);
   }
   if (host.gary.alive) state.deadAt = null;
-  if (host.ragdoll) {
-    host.ragdoll.lastThudAt = -1e9;
-    if (host.ragdoll.holdUntil > 0) {
-      host.ragdoll.holdUntil = next + Math.max(0, host.ragdoll.holdUntil - prevNow);
+  for (const rd of [host.ragdoll, host.ragdoll2]) {
+    if (!rd) continue;
+    rd.lastThudAt = -1e9;
+    if (rd.holdUntil > 0) {
+      rd.holdUntil = next + Math.max(0, rd.holdUntil - prevNow);
     }
   }
   for (const h of host.hazards) {
@@ -199,7 +213,9 @@ export function debugSetClock(host: DebugHost, state: DebugState, ms: number): v
     }
   }
   state.peril = { since: null, last: -1e9, helped: false, helper: 'earth', clutch: false };
+  state.peril2 = { since: null, last: -1e9, helped: false, helper: 'earth', clutch: false };
   state.pendingShrine = null;
+  state.pendingShrine2 = null;
   if (host.message_.until > next) host.message_.until = 0;
 }
 

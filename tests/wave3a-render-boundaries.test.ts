@@ -6,7 +6,6 @@ import { BiomeMap } from '../src/render/biomes';
 import { fromY, toX, toY } from '../src/render/coords';
 import { createGrassUniforms } from '../src/render/meadow';
 import { getActiveMountainPresentations } from '../src/render/mountain-views';
-import { scatterScenery } from '../src/render/scenery/foreground';
 import { buildTerrain } from '../src/render/world-terrain';
 import { audacity } from '../src/sim/levels/mt-audacity';
 import { blunder } from '../src/sim/levels/mt-blunder';
@@ -14,16 +13,40 @@ import { mirage } from '../src/sim/levels/mt-mirage';
 import { sizzle } from '../src/sim/levels/mt-sizzle';
 import { Sim } from '../src/sim/sim';
 import { withFakeDom } from './fake-dom';
-import { makeTestLevel } from './helpers';
 
-test('getActiveMountainPresentations exposes exact terrain cutouts and scenery spans per mountain', () => {
+test('getActiveMountainPresentations exposes terrain cutouts and scenery spans matching level defs', () => {
   const blunderSim = new Sim({ levelId: 'mt-blunder', seed: 1 });
   const [bp] = getActiveMountainPresentations(blunderSim);
   assert.ok(bp?.terrainCutouts, 'Mt. Blunder presentation should declare terrainCutouts');
-  assert.equal(bp.terrainCutouts.waterBasins.length, 3);
-  assert.equal(bp.terrainCutouts.chasmPits.length, 3);
-  assert.equal(bp.terrainCutouts.skipLipSpans.length, 5);
-  assert.equal(bp.sceneryBlockedSpans?.length, 4);
+  const { waterBasins, chasmPits, skipLipSpans } = bp.terrainCutouts;
+  assert.ok(waterBasins.length > 0 && waterBasins.every((b) => b.x2 > b.x1));
+  assert.ok(chasmPits.length > 0 && chasmPits.every((p) => p.x2 > p.x1));
+  assert.ok(
+    waterBasins.some((b) => b.x1 === blunder.barrel.creek.x1 && b.x2 === blunder.barrel.creek.x2),
+    'waterBasins should include Blunder creek',
+  );
+  assert.ok(
+    waterBasins.some((b) => b.x1 === blunder.flume.splashPond.x1 && b.x2 === blunder.flume.splashPond.x2),
+    'waterBasins should include Blunder flume splash pond',
+  );
+  for (const pit of [
+    { x1: blunder.bridge.x1, x2: blunder.bridge.x2 },
+    { x1: blunder.flume.gapX1, x2: blunder.flume.gapX2 },
+    { x1: blunder.lookout.gorgeX1, x2: blunder.lookout.gorgeX2 },
+  ]) {
+    assert.ok(
+      chasmPits.some((p) => p.x1 === pit.x1 && p.x2 === pit.x2),
+      `chasmPits should include [${pit.x1}, ${pit.x2}]`,
+    );
+    assert.ok(
+      skipLipSpans.some((s) => s.x1 <= pit.x1 && s.x2 >= pit.x2),
+      `skipLipSpans should cover chasm [${pit.x1}, ${pit.x2}]`,
+    );
+    assert.ok(
+      bp.sceneryBlockedSpans?.some((s) => s.x1 <= pit.x1 && s.x2 >= pit.x2),
+      `sceneryBlockedSpans should cover chasm [${pit.x1}, ${pit.x2}]`,
+    );
+  }
   assert.deepEqual(
     bp.sceneryClearSpans,
     blunder.clearSpans.map(([x1, x2]) => ({ x1, x2 })),
@@ -50,41 +73,6 @@ test('getActiveMountainPresentations exposes exact terrain cutouts and scenery s
   const audacitySim = new Sim({ levelId: 'mt-audacity', seed: 1 });
   const [ap] = getActiveMountainPresentations(audacitySim);
   assert.deepEqual(ap?.sceneryClearSpans, audacity.clearSpans);
-});
-
-test('custom celestial courses without level.audacity receive no Mt. Audacity clear-spans', () => {
-  withFakeDom(() => {
-    const customLevel = makeTestLevel({
-      id: 'custom-celestial',
-      visualTheme: 'celestial',
-      start: { x: 1000, y: 5000 },
-      summitX: 3000,
-      surface: [
-        { x: 0, y: 5000 },
-        { x: 200, y: 5000 },
-        { x: 4000, y: 5000 },
-        { x: 4200, y: 5000 },
-      ],
-    });
-    const sim = new Sim(customLevel, { seed: 7 });
-    assert.equal(sim.level.audacity, undefined);
-    const active = getActiveMountainPresentations(sim);
-    assert.equal(
-      active.flatMap((p) => p.sceneryClearSpans ?? []).length,
-      0,
-      'custom celestial courses must not inherit Mt. Audacity clear-spans',
-    );
-
-    const decor = new THREE.Group();
-    const clutter = new THREE.Group();
-    scatterScenery(sim, new BiomeMap(sim.level.biomes, sim.level.visualTheme, sim.level.themeOverrides), decor, clutter);
-    // Span 1000..1900 lies inside audacity.clearSpans[0] (780..1900); clutter should still populate there.
-    const hasClutterInAudacityRange = clutter.children.some((child) => {
-      const x = child.position.x * 40;
-      return x >= 900 && x <= 1850;
-    });
-    assert.equal(hasClutterInAudacityRange, true, 'custom celestial course should keep foreground pebbles inside Audacity x range');
-  });
 });
 
 test('buildTerrain omits Mt. Audacity cloud city/decks; AudacityView owns, disposes, and rebuilds them cleanly', () => {

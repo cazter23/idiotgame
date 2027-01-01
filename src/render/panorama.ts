@@ -768,7 +768,12 @@ export class Panorama {
     const profile = resolveTheme(theme, themeOverrides);
     const style = profile.panorama.style;
     const hideAll = style === 'none';
-    if (!hideAll && style !== this.currentStyle) {
+    if (hideAll) {
+      if (this.currentStyle !== style) {
+        this.currentStyle = style;
+        this.styleGen++;
+      }
+    } else if (style !== this.currentStyle) {
       this.currentStyle = style;
       this.styleGen++;
       this.baseCamY = null;

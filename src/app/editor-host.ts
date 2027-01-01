@@ -46,6 +46,7 @@ export class EditorHost {
   private customCourseInstance = 0;
   private customBanner: CustomCourseBanner | null = null;
   private editorLoading = false;
+  private pendingEditorOpen: { doc?: CustomLevelDoc; request?: DocumentLoadRequest } | null = null;
   private courseSeq = 0;
   private editorSeq = 0;
   private runtime: EditorHostRuntime | null = null;
@@ -212,6 +213,7 @@ export class EditorHost {
 
   closeEditorIfOpen(): void {
     this.editorSeq++;
+    this.pendingEditorOpen = null;
     if (!this.editor) return;
     this.editor.destroy();
     this.editor = null;
@@ -226,12 +228,19 @@ export class EditorHost {
       if (initialDoc) this.editor.loadDoc(initialDoc, initialRequest);
       return;
     }
-    if (this.editorLoading) return;
+    if (this.editorLoading) {
+      this.pendingEditorOpen = { doc: initialDoc, request: initialRequest };
+      return;
+    }
     this.editorLoading = true;
     const seq = ++this.editorSeq;
     try {
       const { LevelEditorController } = await import('../editor/editor');
       if (seq !== this.editorSeq) return;
+      const pending = this.pendingEditorOpen;
+      this.pendingEditorOpen = null;
+      const docToOpen = pending ? pending.doc : initialDoc;
+      const requestToOpen = pending ? pending.request : initialRequest;
       rt.onBeforeOpenEditor();
       rt.hud.setCinemascope(false);
       rt.restartWipe.cancel();
@@ -257,13 +266,14 @@ export class EditorHost {
           },
           onCue: (cue) => rt.audio.menu.play(cue),
         },
-        initialDoc,
-        initialRequest,
+        docToOpen,
+        requestToOpen,
       );
       if (import.meta.env.DEV) {
         (window as unknown as { __editor?: unknown }).__editor = this.editor;
       }
     } catch (err) {
+      this.pendingEditorOpen = null;
       console.error('Failed to open Field Architect:', err);
       rt.pause.setEditorActive(false);
       rt.input.paused = rt.pause.paused;

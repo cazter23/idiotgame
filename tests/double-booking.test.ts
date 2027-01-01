@@ -21,6 +21,8 @@ import { LavaPit } from '../src/sim/hazards/lava-pit';
 import { CrumbleBridge } from '../src/sim/hazards/crumble-bridge';
 import { ChomperPlant } from '../src/sim/hazards/chomper';
 import { Avalanche } from '../src/sim/hazards/avalanche';
+import { HotSpringGeyser } from '../src/sim/hazards/geyser';
+import { blunder } from '../src/sim/levels/mt-blunder';
 import { HapticsController } from '../src/ui/haptics';
 import { BESTS_KEY, RunSummary } from '../src/ui/run-summary';
 import { doubleBookingReportHtml } from '../src/ui/run-summary/coop-report';
@@ -1365,4 +1367,115 @@ test('Wave 1: Double Booking grave spans via directors, Tether per-Gary ignore, 
   sb2.smash();
   assert.equal(sbSim.gary.target, null);
   assert.equal(sbSim.gary2!.target, null);
+});
+
+test('Double Booking: P2 arriving first does not lock P1 out of Honey Barrel', () => {
+  const startX = blunder.barrel.startX;
+  const sim = new Sim({
+    levelId: 'mt-blunder',
+    seed: 101,
+    startX: startX - 240,
+    doubleBooking: { shiftLength: 'full' },
+  });
+  const director = sim.directors.find((d) => 'barrelChockBrokenAt' in d) as unknown as {
+    barrelChockBrokenAt: number;
+    riders: Record<1 | 2, { ride: string | null }>;
+  };
+  assert.ok(director, 'expected Blunder director');
+
+  const cy = sim.terrain.heightAt(startX) - GARY.radius;
+  Matter.Body.setPosition(sim.gary.body, { x: startX - 240, y: sim.terrain.heightAt(startX - 240) - GARY.radius });
+  Matter.Body.setPosition(sim.gary2!.body, { x: startX, y: cy });
+  ticks(sim, 1);
+  assert.equal(director.riders[2].ride, 'barrel', 'P2 should mount its own barrel');
+  assert.ok(director.barrelChockBrokenAt < 0, 'P2 mounting must not break P1 barrel chock');
+
+  Matter.Body.setPosition(sim.gary.body, { x: startX, y: cy });
+  ticks(sim, 1);
+  assert.equal(director.riders[1].ride, 'barrel', 'P1 arriving after P2 must still mount the Honey Barrel');
+  assert.ok(director.barrelChockBrokenAt >= 0, 'P1 mounting should break the chock');
+});
+
+test('Double Booking: P2 triggers geyser onApproach and trialCap pillar release', () => {
+  const sim = makeDbSim({}, {
+    geysers: [
+      { x: 700, onApproach: true, periodMs: 4000, telegraphMs: 1500, eruptMs: 600 },
+      { x: 1600, onApproach: true, periodMs: 4000, telegraphMs: 1500, eruptMs: 600 },
+    ],
+  });
+  const [capGeyser, approachGeyser] = sim.hazardsOf(HotSpringGeyser);
+  assert.ok(capGeyser && approachGeyser);
+
+  // Cap the first geyser with an Earth pillar in 'hold' phase.
+  sim.powers.energy = ENERGY.max;
+  sim.powers.raiseEarth(capGeyser.x, sim.terrain.heightAt(capGeyser.x) - 120);
+  const pillar = sim.powers.pillars[0];
+  assert.ok(pillar);
+  pillar.phase = 'hold';
+  pillar.h = pillar.targetH;
+
+  // Keep P1 far behind while P2 approaches both geysers.
+  Matter.Body.setPosition(sim.gary.body, { x: 100, y: sim.terrain.heightAt(100) - GARY.radius });
+  Matter.Body.setPosition(sim.gary2!.body, { x: capGeyser.x - 10, y: sim.terrain.heightAt(capGeyser.x - 10) - GARY.radius });
+  ticks(sim, 2);
+  assert.equal(pillar.phase, 'sink', 'P2 passing a trialCap pillar should sink it');
+
+  assert.equal(approachGeyser.phase, 'idle');
+  Matter.Body.setPosition(sim.gary2!.body, { x: approachGeyser.x - 100, y: sim.terrain.heightAt(approachGeyser.x - 100) - GARY.radius });
+  ticks(sim, 2);
+  assert.equal(approachGeyser.phase, 'rumble', 'P2 approaching an onApproach geyser should start its cycle');
+});
+
+test('Double Booking: dispatchWorldAction does not double-apply gary2 gravity-zone force, and buildShrine boosts zeal on g', () => {
+  const sim = makeDbSim({}, {
+    worldRules: [{ kind: 'gravityTide', initialPole: 'heavy', heavyScale: 1.5, floatyScale: 0.5, cooldownMs: 0 }],
+    gravityZones: [{ x1: 600, x2: 1200, yTop: 0, yBottom: 2400, gravityScale: 0.25 }],
+  });
+  Matter.Body.setPosition(sim.gary.body, { x: 300, y: sim.terrain.heightAt(300) - GARY.radius });
+  Matter.Body.setPosition(sim.gary2!.body, { x: 800, y: sim.terrain.heightAt(800) - GARY.radius });
+  sim.gary2!.body.force.y = 0;
+
+  const changed = sim.dispatchWorldAction({ type: 'toggleTide' });
+  assert.equal(changed, true);
+  assert.equal(sim.gary2!.body.force.y, 0, 'dispatchWorldAction must not apply gary2 gravity-zone force before Sim.tick()');
+
+  // Verify buildShrine under inStrideMiracles boosts zeal on the target Gary (`g`), not always `_gary1`.
+  const origCaps = sim.capabilities;
+  Object.defineProperty(sim, 'capabilities', {
+    configurable: true,
+    get: () => ({ ...origCaps, inStrideMiracles: true, zealEnabled: true }),
+  });
+  try {
+    sim.gary.zeal = 0;
+    sim.gary2!.zeal = 0;
+    (sim as unknown as { buildShrine: (now: number, helper: PowerKind, clutch?: boolean, actor?: 1 | 2, g?: typeof sim.gary) => void })
+      .buildShrine(sim.now, 'gust', false, 2, sim.gary2!);
+    assert.equal(sim.gary.zeal, 0, 'P1 zeal must stay unchanged when P2 receives an in-stride miracle');
+    assert.ok(sim.gary2!.zeal > 0, 'P2 zeal should boost when P2 receives an in-stride miracle');
+  } finally {
+    delete (sim as unknown as { capabilities?: unknown }).capabilities;
+  }
+});
+
+test('Double Booking: Avalanche skim cooldown is tracked per Gary', () => {
+  const sim = makeDbSim({}, {
+    avalanches: [{ ridgeX: 400, triggerX: 300, runoutX: 1600, speed: 3.0 }],
+  });
+  const av = sim.hazardsOf(Avalanche)[0];
+  assert.ok(av);
+  av.state = 'flowing';
+  av.frontX = 700;
+  av.frontSpeed = 3.0;
+
+  const gy = sim.terrain.heightAt(720) - GARY.radius;
+  sim.gary.respawn(720, gy, sim.now, false);
+  sim.gary2!.respawn(724, gy, sim.now, false);
+  sim.gary.clearRespawnPause();
+  sim.gary2!.clearRespawnPause();
+  Matter.Body.setVelocity(sim.gary.body, { x: 3.0, y: 0 });
+  Matter.Body.setVelocity(sim.gary2!.body, { x: 3.0, y: 0 });
+
+  ticks(sim, 1);
+  assert.ok(sim.gary.body.velocity.x > 3.2, `P1 should receive avalanche skim boost (got vx=${sim.gary.body.velocity.x})`);
+  assert.ok(sim.gary2!.body.velocity.x > 3.2, `P2 should also receive avalanche skim boost without P1 locking it out (got vx=${sim.gary2!.body.velocity.x})`);
 });

@@ -67,7 +67,7 @@ export class Avalanche implements Hazard {
   /** Whether the perched trigger boulder has already sheared off and impacted the snowpack during telegraph. */
   rockDropped = false;
   private stateAt = 0;
-  private lastSkimAt = -1e9;
+  private readonly lastSkimAtByGary = new Map<Gary, number>();
   /** Lazily evaluated on first alive tick so checkpoint respawn / startX positioning always runs first. */
   private armedChecked = false;
   /** Disarmed if Gary spawned/respawned already past triggerX so it never spawns on top of him. */
@@ -374,16 +374,17 @@ export class Avalanche implements Hazard {
 
       for (const gr of this.ctx.garys) {
         // Expert Avalanche Skim: riding right along the leading powder wave near the snow surface grants a forward push!
+        const lastSkimAt = this.lastSkimAtByGary.get(gr) ?? -1e9;
         if (
           gr.alive &&
           !gr.inRespawnProtection(now) &&
-          now - this.lastSkimAt >= 900 &&
+          now - lastSkimAt >= 900 &&
           gr.x >= this.frontX - 14 &&
           gr.x <= this.frontX + AVALANCHE.skimWindowPx &&
           gr.y >= this.frontY - 95 &&
           gr.body.velocity.x >= 2.2
         ) {
-          this.lastSkimAt = now;
+          this.lastSkimAtByGary.set(gr, now);
           const nextVx = Math.min(GARY.maxGroundSpeed, gr.body.velocity.x + AVALANCHE.skimPushVx);
           Matter.Body.setVelocity(gr.body, { x: nextVx, y: Math.min(gr.body.velocity.y, -2.0) });
           gr.ignoreImpactUntil = Math.max(gr.ignoreImpactUntil, now + 260);
@@ -468,7 +469,7 @@ export class Avalanche implements Hazard {
     this.frontSpeed = 0;
     this.passed = false;
     this.ignoredUntil = 0;
-    this.lastSkimAt = -1e9;
+    this.lastSkimAtByGary.clear();
     // Re-evaluate lazily on next alive tick after Sim places Gary at checkpoint/startX.
     this.armedChecked = false;
     this.respawnDisarmed = false;

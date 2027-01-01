@@ -7,19 +7,9 @@ Until a backend URL is configured, *Keep Gary Alive* runs identically on `LocalC
 
 ## 1. Connecting the Game to Your Cloudflare Pages Site
 
-Pick **one** of these three options (highest priority first):
+Pick **one** of these three options (highest priority first, matching `readHostConfig()` in `src/community/host-bridge.ts`):
 
-1. **Same-origin host object** (recommended when embedded directly on your multi-game site):
-   ```html
-   <script>
-     window.__KGA_HOST__ = {
-       apiBaseUrl: '/api/kga',
-       shareOrigin: 'https://yoursite.com/games/gary',
-       user: { id: 'usr_123', handle: 'Cazter', token: 'jwt-or-session-token' },
-     };
-   </script>
-   ```
-2. **Iframe `postMessage` bridge** (when embedded in an `<iframe>`):
+1. **Iframe `postMessage` bridge** (when embedded in an `<iframe>`; overrides `window.__KGA_HOST__` once `kga:host-init` is received):
    Add your portal's exact origin to the build-time allowlist, comma- or space-separated:
    ```env
    VITE_ALLOWED_HOST_ORIGINS=https://yoursite.com
@@ -35,6 +25,16 @@ Pick **one** of these three options (highest priority first):
        user: { id: 'usr_123', handle: 'Cazter', token: 'jwt-or-session-token' },
      },
    }, 'https://yoursite.com');
+   ```
+2. **Same-origin host object** (recommended when embedded directly on your multi-game site):
+   ```html
+   <script>
+     window.__KGA_HOST__ = {
+       apiBaseUrl: '/api/kga',
+       shareOrigin: 'https://yoursite.com/games/gary',
+       user: { id: 'usr_123', handle: 'Cazter', token: 'jwt-or-session-token' },
+     };
+   </script>
    ```
 3. **Build-time env variable** (standalone Cloudflare Pages deploy):
    ```env

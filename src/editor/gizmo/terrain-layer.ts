@@ -351,13 +351,13 @@ export class TerrainLayer {
           this.brushLabel.setAttribute('x', fmt(c.x));
           this.brushLabel.setAttribute('y', fmt(Math.max(12, c.y - rpx - 10)));
           this.brushLabel.textContent = `${options.brush.mode.toUpperCase()} · ${Math.round(options.brush.radius)}px`;
+          return;
         }
       }
-    } else {
-      this.brushCircle.setAttribute('visibility', 'hidden');
-      this.brushCenter.setAttribute('visibility', 'hidden');
-      this.brushLabel.setAttribute('visibility', 'hidden');
     }
+    this.brushCircle.setAttribute('visibility', 'hidden');
+    this.brushCenter.setAttribute('visibility', 'hidden');
+    this.brushLabel.setAttribute('visibility', 'hidden');
   }
 
   destroy(): void {

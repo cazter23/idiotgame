@@ -20,6 +20,10 @@ export function handleModalKeyDown(
     }
     return;
   }
-  if (event.target && modalCard.contains(event.target as Node)) return;
+  const isNode =
+    typeof Node !== 'undefined'
+      ? event.target instanceof Node
+      : Boolean(event.target && typeof (event.target as { nodeType?: unknown }).nodeType === 'number');
+  if (isNode && modalCard.contains(event.target as Node)) return;
   event.stopImmediatePropagation();
 }

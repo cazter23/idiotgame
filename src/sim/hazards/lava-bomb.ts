@@ -16,9 +16,6 @@ import {
   type SynergyProjectile,
 } from './hazard';
 
-/** Effective Matter.js gravity acceleration per 60 Hz tick (gravity.y = 1, gravity.scale = 0.001). */
-const GRAV_PER_TICK = 0.001 * TICK_MS * TICK_MS;
-
 /**
  * A volcanic magma bomb lobbed by a LavaVent ("HOT BALL!!").
  * Counterplay: Gust deflects mid-air, Raise Earth blocks/shatters it, Sky Boulder smashes it
@@ -443,15 +440,23 @@ export class LavaVent implements Hazard {
     return { x: tx, y: this.ctx.terrain.heightAt(tx) - LAVA.bombRadius };
   }
 
+  private gravPerTick(): number {
+    const grav = (this.ctx as { engine?: Matter.Engine }).engine?.gravity ?? this.ctx.world.gravity;
+    const accel = grav && Number.isFinite(grav.y * grav.scale) ? grav.y * grav.scale : 0.001;
+    if (accel <= 1e-6) return 0;
+    return accel * TICK_MS * TICK_MS;
+  }
+
   /** Ballistic initial velocity (px/tick) from launchPos to targetPos over LAVA.bombFlightMs. */
   launchVelocity(): { vx: number; vy: number; ticks: number } {
     const start = this.launchPos;
     const end = this.targetPos;
     const ticks = Math.max(40, Math.round(LAVA.bombFlightMs / TICK_MS));
+    const gPerTick = this.gravPerTick();
     // Slight drag compensation (frictionAir = 0.002 over ~93 ticks).
     const dragComp = 1.08;
     const vx = ((end.x - start.x) / ticks) * dragComp;
-    const vy = (end.y - start.y - 0.5 * GRAV_PER_TICK * ticks * ticks) / ticks;
+    const vy = (end.y - start.y - 0.5 * gPerTick * ticks * ticks) / ticks;
     return { vx, vy, ticks };
   }
 
@@ -459,12 +464,13 @@ export class LavaVent implements Hazard {
   arcPoints(samples = 14): Pt[] {
     const start = this.launchPos;
     const { vx, vy, ticks } = this.launchVelocity();
+    const gPerTick = this.gravPerTick();
     const pts: Pt[] = [];
     for (let i = 0; i <= samples; i++) {
       const t = (i / samples) * ticks;
       pts.push({
         x: start.x + vx * t * (1 - 0.0008 * t),
-        y: start.y + vy * t + 0.5 * GRAV_PER_TICK * t * t,
+        y: start.y + vy * t + 0.5 * gPerTick * t * t,
       });
     }
     return pts;

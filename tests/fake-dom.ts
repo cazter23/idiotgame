@@ -79,6 +79,7 @@ export class FakeElement {
   private attrs = new Map<string, string>();
   private listeners = new Map<string, ListenerEntry[]>();
   private _text = '';
+  nodeType = 1;
   innerHTML = '';
   hidden = false;
   inert = false;
@@ -299,6 +300,7 @@ export function installFakeDom(): FakeDom {
     },
     createTextNode(text: string) {
       const node = new FakeElement('#text');
+      node.nodeType = 3;
       node.textContent = text;
       return node;
     },
@@ -404,9 +406,24 @@ export function installFakeDom(): FakeDom {
 /** Run a callback with the shared fake DOM installed and guaranteed cleanup. */
 export function withFakeDom<T>(fn: (dom: FakeDom) => T): T {
   const dom = installFakeDom();
+  let isAsync = false;
   try {
-    return fn(dom);
+    const result = fn(dom);
+    if (
+      result != null &&
+      (typeof result === 'object' || typeof result === 'function') &&
+      typeof (result as unknown as PromiseLike<unknown>).then === 'function'
+    ) {
+      isAsync = true;
+      const promise = result as unknown as Promise<unknown>;
+      return (
+        typeof promise.finally === 'function'
+          ? promise.finally(() => dom.restore())
+          : Promise.resolve(result).finally(() => dom.restore())
+      ) as T;
+    }
+    return result;
   } finally {
-    dom.restore();
+    if (!isAsync) dom.restore();
   }
 }

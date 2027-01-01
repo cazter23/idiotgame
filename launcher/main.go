@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path"
 	"regexp"
 	"strings"
 	"syscall"
@@ -94,7 +95,24 @@ func newGameHandler(root fs.FS) (http.Handler, error) {
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			w.Header().Set("Allow", "GET, HEAD")
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		cleanPath := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
+		if cleanPath == "" {
+			cleanPath = "index.html"
+		}
+		for _, seg := range strings.Split(cleanPath, "/") {
+			if strings.HasPrefix(seg, ".") {
+				w.Header().Set("Cache-Control", "no-cache")
+				http.NotFound(w, r)
+				return
+			}
+		}
+		if _, err := fs.Stat(root, cleanPath); err != nil {
+			w.Header().Set("Cache-Control", "no-cache")
+			http.NotFound(w, r)
 			return
 		}
 		w.Header().Set("Cache-Control", cacheControlFor(r.URL.Path))

@@ -52,6 +52,10 @@ try {
 
 const COURSES_KEY = 'kga:community:courses:v1';
 
+function stripComments(source: string): string {
+  return source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+}
+
 function certifiedCode(name: string): string {
   const doc = CUSTOM_TEMPLATES[0].build();
   doc.id = `wave2c-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
@@ -63,7 +67,7 @@ function certifiedCode(name: string): string {
 }
 
 test('polymorphic trigger dispatch activates all nine triggerable hazard types without instanceof', () => {
-  const simTriggersSrc = readFileSync(new URL('../src/sim/sim-triggers.ts', import.meta.url), 'utf8');
+  const simTriggersSrc = stripComments(readFileSync(new URL('../src/sim/sim-triggers.ts', import.meta.url), 'utf8'));
   assert.doesNotMatch(simTriggersSrc, /\binstanceof\b/, 'sim-triggers should dispatch via trigger hooks');
 
   const level = makeTestLevel({
@@ -333,7 +337,7 @@ test('shared escapeHtml escapes all five HTML metacharacters everywhere', () => 
     'src/ui/run-summary/helpers.ts',
     'src/editor/utils.ts',
   ]) {
-    const src = readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+    const src = stripComments(readFileSync(new URL(`../${path}`, import.meta.url), 'utf8'));
     assert.doesNotMatch(src, /function\s+escapeHtml\s*\(/, `${path} should use shared src/ui/html.ts`);
   }
 });

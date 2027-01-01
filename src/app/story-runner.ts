@@ -225,10 +225,17 @@ function loadGardenSet(): Promise<GardenSetModule> {
 
 export async function openArchives(host: StoryRunnerHost, onRedraw: () => void): Promise<void> {
   const rt = host.requireRuntime();
-  const [{ openArchives: openArchivesModal }, gardenSet] = await Promise.all([
-    import('../ui/first-case'),
-    loadGardenSet(),
-  ]);
+  let openArchivesModal: typeof import('../ui/first-case').openArchives;
+  let gardenSet: GardenSetModule;
+  try {
+    [{ openArchives: openArchivesModal }, gardenSet] = await Promise.all([
+      import('../ui/first-case'),
+      loadGardenSet(),
+    ]);
+  } catch (err) {
+    console.error('Failed to open archives:', err);
+    return;
+  }
   if (!rt.title.titleIsActive() || rt.storyDirector.isBusy || document.querySelector('dialog.first-case')) return;
   openArchivesModal(
     host.deps.career,

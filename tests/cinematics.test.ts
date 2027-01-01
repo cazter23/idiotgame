@@ -891,3 +891,68 @@ test('CinematicRegistry.registerLazy and StoryDirector resolve lazily, skip with
     dom.restore();
   }
 });
+
+test('StoryDirector.playById cancels an active film/replay before failing on an unregistered filmId', async () => {
+  const dom = installFakeDom();
+  try {
+    const { document } = dom;
+    const parent = document.createElement('div');
+    const gameWrap = document.createElement('div');
+    const canvas = document.createElement('canvas');
+    gameWrap.appendChild(canvas);
+    parent.appendChild(gameWrap);
+    document.body.appendChild(parent);
+    const restore = patchFakeDomForPlayer(document, canvas, gameWrap, parent);
+    try {
+      let resumed = 0;
+      const director = new StoryDirector(parent as unknown as HTMLElement, {
+        player: {
+          canvas: canvas as unknown as HTMLCanvasElement,
+          onMusic: () => {},
+          onStopMusic: () => {},
+          onCue: () => {},
+        },
+        getFilmMode: () => 'always',
+        getHandledFilms: () => [],
+        setCutsceneActive: () => {},
+        suspendGameplay: () => {},
+        resumeGameplay: () => { resumed++; },
+      });
+
+      director.registry.register(makeDummyDef({ id: 'active-replay', title: 'Active Replay', duration: 20 }));
+      let cancelled = 0;
+      let errCalled = 0;
+      const started = await director.playById('active-replay', {
+        kind: 'replay',
+        context: makeContext({ isManualReplay: true }),
+        onCancel: () => { cancelled++; },
+      });
+      assert.equal(started, true);
+      assert.equal(director.isFilmOpen, true);
+
+      const origError = console.error;
+      console.error = () => {};
+      try {
+        const res = await director.playById('does-not-exist', {
+          kind: 'replay',
+          context: makeContext({ isManualReplay: true }),
+          onError: () => { errCalled++; },
+        });
+        assert.equal(res, false);
+      } finally {
+        console.error = origError;
+      }
+      assert.equal(cancelled, 1, 'active film onCancel must run when playById fails on an unregistered ID');
+      assert.equal(errCalled, 1, 'playById must report error for unregistered ID');
+      assert.equal(director.isFilmOpen, false, 'active film overlay must be closed on unregistered ID failure');
+      assert.equal(director.currentOwner, 'none');
+      assert.ok(resumed >= 1);
+
+      director.dispose();
+    } finally {
+      restore();
+    }
+  } finally {
+    dom.restore();
+  }
+});

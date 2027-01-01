@@ -29,6 +29,8 @@ jobs:
         run: npm test
       - name: Build
         run: npm run build
+      - name: Check bundle splitting & entry size
+        run: node scripts/check-bundle.mjs
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

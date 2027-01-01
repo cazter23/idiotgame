@@ -13,6 +13,8 @@ import { toonRamp } from '../src/render/materials';
 import { activeGarys, basicMat, celMat, createBasicMat, createCelMat } from '../src/render/mountain-kit';
 import { MOUNTAIN_VIEW_KEYS, MOUNTAIN_VIEW_SPECS } from '../src/render/mountain-views';
 import { Panorama } from '../src/render/panorama';
+import { stepFollowCamera } from '../src/render/renderer/camera-rig';
+import { toX } from '../src/render/coords';
 import { RunScars } from '../src/render/scars';
 import { WorldView } from '../src/render/world';
 import { MidgroundView } from '../src/render/midground';
@@ -271,17 +273,142 @@ test('Double Booking gary2 proximity triggers work in WorldView, Scars, Fx, and 
     storm.charge = 0.8;
     const stormFollower = STORM_VIEW.follow!(storm);
     stormFollower.update(sim, 1 / 60, 0.5, 1);
-    const visibleFizz = stormFollower.object.children.filter((c) => c.visible && Math.abs(c.position.x) > 0.01);
-    assert.ok(visibleFizz.length > 0, 'expected storm fizz sparks');
+    const g2X = toX(sim.gary2.x);
+    const g1X = toX(sim.gary.x);
+    const fizzNearG2 = stormFollower.object.children.filter(
+      (c) => c.visible && Math.abs(c.position.z - 0.8) < 0.01 && Math.abs(c.position.x - g2X) < 0.5,
+    );
+    const fizzNearG1 = stormFollower.object.children.filter(
+      (c) => c.visible && Math.abs(c.position.z - 0.8) < 0.01 && Math.abs(c.position.x - g1X) < 0.5,
+    );
+    assert.equal(fizzNearG2.length, 3, 'all 3 storm fizz sparks must orbit gary2 when gary2 is closer than gary1');
+    assert.equal(fizzNearG1.length, 0, 'no storm fizz sparks should orbit distant gary1');
     stormFollower.dispose?.();
 
-    // 6) Avalanche dormant approach pebbles react to gary2.
+    // 6) Avalanche dormant approach pebbles react to gary2 (and hide when both Garys are far away).
     const av = new Avalanche(sim, { ridgeX: 1850, runoutX: 2200, triggerX: 1700 });
     const avFollower = AVALANCHE_VIEW.follow!(av);
+    const ridgeGroup = avFollower.object.children[0];
     sim.focus.x = 1850;
+    Matter.Body.setPosition(sim.gary2.body, { x: 200, y: 1770 });
     avFollower.update(sim, 1 / 60, 0.5, 1);
-    // Just verify it updates cleanly with gary2 near ridgeX and gary1 far away.
-    assert.ok(avFollower.object.visible, 'avalanche ridge should be visible near gary2');
+    const visibleWhenBothFar = ridgeGroup.children.filter((c) => c.visible).length;
+    Matter.Body.setPosition(sim.gary2.body, { x: 1800, y: 1770 });
+    avFollower.update(sim, 1 / 60, 0.5, 1);
+    const visibleWhenG2Close = ridgeGroup.children.filter((c) => c.visible).length;
+    assert.equal(
+      visibleWhenG2Close,
+      visibleWhenBothFar + 2,
+      'avalanche ridge must show the 2 approach warning pebbles when only gary2 approaches ridgeX',
+    );
     avFollower.dispose?.();
   });
+});
+
+test('Fx emits drowning bubbles and sizzling smoke for sim.ragdoll2 when sim.ragdoll is null', () => {
+  withFakeDom(() => {
+    const level = makeTestLevel({
+      id: 'double-booking-fx-ragdoll2',
+      surface: [
+        { x: 0, y: 1200 },
+        { x: 0, y: 1800 },
+        { x: 2400, y: 1800 },
+        { x: 2400, y: 1200 },
+      ],
+      start: { x: 200, y: 1770 },
+      summitX: 2200,
+      biomes: { alpineX: 1200, ridgeX: 1800, blend: 100 },
+      ponds: [{ x1: 900, x2: 1200, surfaceY: 1800, bottomY: 1920 }],
+    });
+
+    // Drowning bubbles for ragdoll2.
+    const drownSim = new Sim(level, { seed: 11, doubleBooking: { shiftLength: 'quick' } });
+    assert.ok(drownSim.gary2);
+    Matter.Body.setPosition(drownSim.gary2.body, { x: 1050, y: 1860 });
+    drownSim.killGary('Test drown P2', 'drowned', drownSim.gary2);
+    drownSim.tick();
+    assert.equal(drownSim.ragdoll, null);
+    assert.equal(drownSim.ragdoll2?.kind, 'drowned');
+
+    const drownScene = new THREE.Scene();
+    const drownFx = new Fx(drownScene);
+    drownFx.update(0.35, drownSim);
+    const drownPuffs = drownScene.getObjectByName('fx')!.getObjectByName('puffParticles') as THREE.InstancedMesh;
+    assert.ok(drownPuffs.count > 0, 'Fx must emit drowning bubbles for sim.ragdoll2');
+    drownFx.dispose();
+
+    // Sizzling charcoal smoke for toasted ragdoll2.
+    const toastSim = new Sim(level, { seed: 12, doubleBooking: { shiftLength: 'quick' } });
+    assert.ok(toastSim.gary2);
+    Matter.Body.setPosition(toastSim.gary2.body, { x: 600, y: 1770 });
+    toastSim.killGary('Test toast P2', 'toasted', toastSim.gary2);
+    toastSim.tick();
+    assert.equal(toastSim.ragdoll, null);
+    assert.equal(toastSim.ragdoll2?.kind, 'toasted');
+
+    const toastScene = new THREE.Scene();
+    const toastFx = new Fx(toastScene);
+    toastFx.update(0.25, toastSim);
+    const toastPuffs = toastScene.getObjectByName('fx')!.getObjectByName('puffParticles') as THREE.InstancedMesh;
+    assert.ok(toastPuffs.count > 0, 'Fx must emit sizzling charcoal smoke for toasted sim.ragdoll2');
+    toastFx.dispose();
+  });
+});
+
+test('stepFollowCamera clamps Double Booking target around midpoint sim.focus.x instead of Gary 1', () => {
+  const level = makeTestLevel({
+    id: 'double-booking-camera-clamp',
+    surface: [
+      { x: 0, y: 1200 },
+      { x: 0, y: 1800 },
+      { x: 3000, y: 1800 },
+      { x: 3000, y: 1200 },
+    ],
+    start: { x: 200, y: 1770 },
+    summitX: 2800,
+    biomes: { alpineX: 1600, ridgeX: 2200, blend: 100 },
+  });
+  const sim = new Sim(level, { seed: 19, doubleBooking: { shiftLength: 'quick' } });
+  assert.ok(sim.gary2);
+  // Separate Gary 1 and Gary 2 wide enough that midpoint and Gary 1 differ dramatically.
+  Matter.Body.setPosition(sim.gary.body, { x: 400, y: 1770 });
+  Matter.Body.setPosition(sim.gary2.body, { x: 1400, y: 1770 });
+  const fakeGary1 = { rig: { root: { position: new THREE.Vector3(toX(400), 0, 0) } } } as unknown as Parameters<typeof stepFollowCamera>[0]['gary'];
+  const fakeGary2 = { rig: { root: { position: new THREE.Vector3(toX(1400), 0, 0) } } } as unknown as Parameters<typeof stepFollowCamera>[0]['gary2'];
+  const camera = new THREE.PerspectiveCamera(32, 16 / 9, 0.1, 1000);
+  const camTarget = new THREE.Vector3(toX(900), 0, 0);
+
+  stepFollowCamera({
+    sim,
+    gary: fakeGary1,
+    gary2: fakeGary2,
+    camera,
+    camTarget,
+    wantVec: new THREE.Vector3(),
+    activePresentations: [],
+    frames: [],
+    clampFocusRatio: { min: -0.1, max: 0.1 },
+    lookAhead: 0,
+    lookAheadY: 0,
+    camDistOffset: 0,
+    camPunch: 0,
+    camYOffset: 4,
+    visitedCamps: new Set(),
+    reducedMotion: true,
+    title: false,
+    dt: 1 / 60,
+    t: 1,
+    shake: 0,
+    hasDragStart: false,
+  });
+
+  const midpointX = toX(sim.focus.x);
+  assert.ok(
+    Math.abs(camTarget.x - midpointX) < 3,
+    `Double Booking camera must clamp near midpoint ${midpointX.toFixed(2)}, got ${camTarget.x.toFixed(2)} (gary1 at ${toX(400).toFixed(2)})`,
+  );
+  assert.ok(
+    camTarget.x > toX(400) + 5,
+    `Double Booking camera must not lock onto Gary 1 (${toX(400).toFixed(2)}), got ${camTarget.x.toFixed(2)}`,
+  );
 });

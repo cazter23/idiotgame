@@ -1,3 +1,4 @@
+import { escapeHtml } from './html';
 import {
   formatKeyLabel,
   type GamepadAction,
@@ -121,20 +122,20 @@ export function renderGamepadDiagram(scheme: GamepadScheme, bindings: GamepadBin
     </g>
 
     <g font-size="12.5" font-weight="700" text-anchor="end">
-      <text x="128" y="44" fill="${textFill(lt.active)}">${esc(lt.text)}</text>
-      <text x="128" y="80" fill="${textFill(lb.active)}">${esc(lb.text)}</text>
-      <text x="128" y="104" fill="${textFill(view.active)}">${esc(view.text)}</text>
-      <text x="128" y="146" fill="#ffd447">${esc(lsLabel)}</text>
+      <text x="128" y="44" fill="${textFill(lt.active)}">${escapeHtml(lt.text)}</text>
+      <text x="128" y="80" fill="${textFill(lb.active)}">${escapeHtml(lb.text)}</text>
+      <text x="128" y="104" fill="${textFill(view.active)}">${escapeHtml(view.text)}</text>
+      <text x="128" y="146" fill="#ffd447">${escapeHtml(lsLabel)}</text>
       <text x="128" y="200" fill="#9db6cc">Menu Nav</text>
     </g>
     <g font-size="12.5" font-weight="700" text-anchor="start">
-      <text x="512" y="44" fill="${textFill(rt.active)}">${esc(rt.text)}</text>
-      <text x="512" y="80" fill="${textFill(rb.active)}">${esc(rb.text)}</text>
-      <text x="512" y="104" fill="${textFill(start.active)}">${esc(start.text)}</text>
-      <text x="512" y="128" fill="${textFill(btnY.active)}">${esc(btnY.text)}</text>
-      <text x="512" y="152" fill="${textFill(btnB.active)}">${esc(btnB.text)}</text>
-      <text x="512" y="178" fill="${textFill(btnA.active)}">${esc(btnA.text)}</text>
-      <text x="512" y="212" fill="${textFill(rsActive)}">${esc(rsLabel)}</text>
+      <text x="512" y="44" fill="${textFill(rt.active)}">${escapeHtml(rt.text)}</text>
+      <text x="512" y="80" fill="${textFill(rb.active)}">${escapeHtml(rb.text)}</text>
+      <text x="512" y="104" fill="${textFill(start.active)}">${escapeHtml(start.text)}</text>
+      <text x="512" y="128" fill="${textFill(btnY.active)}">${escapeHtml(btnY.text)}</text>
+      <text x="512" y="152" fill="${textFill(btnB.active)}">${escapeHtml(btnB.text)}</text>
+      <text x="512" y="178" fill="${textFill(btnA.active)}">${escapeHtml(btnA.text)}</text>
+      <text x="512" y="212" fill="${textFill(rsActive)}">${escapeHtml(rsLabel)}</text>
     </g>
   </svg>`;
 }
@@ -209,7 +210,7 @@ export function renderKeyboardMouseDiagram(keybinds: Keybinds, swapMousePowers: 
     const textFill = isPrimary ? '#2a211d' : isSecondary ? '#bce9f9' : '#7089a6';
     const label = k.id === ' ' && spaceAlt ? 'Space (Alt Spot 2)' : k.label;
     return `<rect x="${k.x}" y="${k.y}" width="${k.w}" height="24" rx="5" fill="${fill}" stroke="${stroke}" stroke-width="${isPrimary || isSecondary ? 1.8 : 1.2}"/>` +
-      `<text x="${k.x + k.w / 2}" y="${k.y + 16}" text-anchor="middle" fill="${textFill}" font-weight="700" font-size="10.5">${esc(label)}</text>`;
+      `<text x="${k.x + k.w / 2}" y="${k.y + 16}" text-anchor="middle" fill="${textFill}" font-weight="700" font-size="10.5">${escapeHtml(label)}</text>`;
   }).join('');
 
   const rmbLabel = swapMousePowers ? 'Spot 2' : 'Spot 1';
@@ -220,11 +221,11 @@ export function renderKeyboardMouseDiagram(keybinds: Keybinds, swapMousePowers: 
     ${keysSvg}
 
     <g font-size="11.5" font-weight="700">
-      <text x="30" y="226" fill="#ffd447">Spot 1: ${esc(formatKeyLabel(keybinds.earth))}</text>
-      <text x="128" y="226" fill="#ffd447">Spot 2: ${esc(formatKeyLabel(keybinds.boulder))}${spaceAlt ? ' / Space' : ''}</text>
-      <text x="278" y="226" fill="#ffd447">Restart: ${esc(formatKeyLabel(keybinds.restart))}</text>
-      <text x="30" y="244" fill="#bce9f9">Pause: Esc / ${esc(formatKeyLabel(keybinds.pause))}</text>
-      <text x="176" y="244" fill="#bce9f9">Mute: ${esc(formatKeyLabel(keybinds.mute))}</text>
+      <text x="30" y="226" fill="#ffd447">Spot 1: ${escapeHtml(formatKeyLabel(keybinds.earth))}</text>
+      <text x="128" y="226" fill="#ffd447">Spot 2: ${escapeHtml(formatKeyLabel(keybinds.boulder))}${spaceAlt ? ' / Space' : ''}</text>
+      <text x="278" y="226" fill="#ffd447">Restart: ${escapeHtml(formatKeyLabel(keybinds.restart))}</text>
+      <text x="30" y="244" fill="#bce9f9">Pause: Esc / ${escapeHtml(formatKeyLabel(keybinds.pause))}</text>
+      <text x="176" y="244" fill="#bce9f9">Mute: ${escapeHtml(formatKeyLabel(keybinds.mute))}</text>
     </g>
 
     <g transform="translate(476, 48)">
@@ -242,8 +243,4 @@ export function renderKeyboardMouseDiagram(keybinds: Keybinds, swapMousePowers: 
       <text x="518" y="222" fill="#bce9f9">RMB: ${rmbLabel} · MMB: ${mmbLabel}</text>
     </g>
   </svg>`;
-}
-
-function esc(text: string): string {
-  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }

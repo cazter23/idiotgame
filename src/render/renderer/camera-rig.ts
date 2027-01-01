@@ -293,7 +293,7 @@ export function stepFollowCamera(s: CameraFollowState): {
     }
   }
   s.camTarget.lerp(want, 1 - Math.exp(-dt * (speed > 4.5 ? 5.2 : 3.6)));
-  const focusX = !s.title && !sim.ragdoll && !sim.gary.inWater ? s.gary.rig.root.position.x : toX(sim.focus.x);
+  const focusX = !s.title && !sim.ragdoll && !sim.gary.inWater && !sim.doubleBooking ? s.gary.rig.root.position.x : toX(sim.focus.x);
   frameTrialTarget(s.camTarget, focusX, s.clampFocusRatio, camDistOffset, s.camera.aspect);
   const rumble = s.frames.reduce((max, frame) => Math.max(max, frame.rumble ?? 0), 0);
   const sx = (s.shake ? (Math.random() - 0.5) * s.shake : 0) + rumble * Math.sin(s.t * 47);

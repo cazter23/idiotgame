@@ -3,6 +3,7 @@
 
 import { getCommunityIdentity } from './host-bridge';
 import { requestCommunityJson, type CommunityHttpMessages } from './http-client';
+import { CommunityError } from './types';
 import type {
   SprintLeaderboardBoard,
   SprintLeaderboardService,
@@ -42,6 +43,9 @@ export class HttpSprintLeaderboardService implements SprintLeaderboardService {
     const raw = await this.request<Partial<SprintLeaderboardBoard>>(
       `/sprints/${encodeURIComponent(levelId)}/leaderboard?${params.toString()}`,
     );
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      throw new CommunityError('server', MESSAGES.unexpectedResponse);
+    }
     const entries = Array.isArray(raw.entries) ? raw.entries : [];
     return {
       levelId: typeof raw.levelId === 'string' ? raw.levelId : levelId,
@@ -68,6 +72,9 @@ export class HttpSprintLeaderboardService implements SprintLeaderboardService {
         }),
       },
     );
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      throw new CommunityError('server', MESSAGES.unexpectedResponse);
+    }
     return {
       accepted: raw.accepted !== false,
       newPersonalBest: Boolean(raw.newPersonalBest),

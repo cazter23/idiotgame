@@ -21,7 +21,7 @@ import { DocOps, type DocOpsContext } from '../src/editor/controller/doc-ops';
 import { PublishFlow, type PublishFlowContext } from '../src/editor/controller/publish-flow';
 import type { EditorHistory } from '../src/editor/editor-history';
 import { getCatalogEntry } from '../src/editor/catalog';
-import { getEditorItemSpan } from '../src/editor/item-geometry';
+import { getEditorItemSpan, getGhostWarning } from '../src/editor/item-geometry';
 import { handleModalKeyDown } from '../src/editor/modal-keyboard';
 import { applyItemAnchorY, makeIdGenerator, nudgeNodes } from '../src/editor/operations';
 import { instantiatePrefab } from '../src/editor/prefabs';
@@ -31,6 +31,7 @@ import {
   type SavedBlueprint,
   type StorageResult,
 } from '../src/editor/storage';
+import { EditorContextToolbar } from '../src/editor/ui/context-toolbar';
 import { renderPrefabFormModal, type ModalHost } from '../src/editor/ui-modals';
 import { escapeHtml } from '../src/editor/utils';
 import { withFakeDom, type FakeElement } from './fake-dom';
@@ -287,52 +288,83 @@ test('modal keyboard handling lets Enter reach prefab form input while blocking 
 });
 
 test('publish flow ignores completion after document switch or destroy', async () => {
-  const original = deferred<CommunityCourseDetail>();
-  const docA = verifiedDoc('Course A', 'custom-a');
-  const harnessA = makePublishHarness(docA, original.promise);
-  const publishingA = harnessA.flow.publishCurrentCourse(PUBLISH_OPTS);
-  const baselineA = { ...harnessA.counts };
-  harnessA.docRef.current = verifiedDoc('Course B', 'custom-b');
-  const published: CommunityCourseDetail = {
-    id: 'course-1',
-    shortCode: '1234',
-  } as CommunityCourseDetail;
-  original.resolve(published);
-  const resultA = await publishingA;
-  assert.equal(resultA, published);
-  assert.equal(harnessA.counts.markPublished, 0, 'must not tag the new document');
-  assert.equal(harnessA.counts.markSaved, baselineA.markSaved);
-  assert.equal(harnessA.counts.setBlueprints, baselineA.setBlueprints);
-  assert.equal(harnessA.counts.showToast, baselineA.showToast);
-  assert.equal(harnessA.counts.cue, baselineA.cue);
-  assert.equal(harnessA.counts.syncAll, baselineA.syncAll);
+  try {
+    const original = deferred<CommunityCourseDetail>();
+    const docA = verifiedDoc('Course A', 'custom-a');
+    const harnessA = makePublishHarness(docA, original.promise);
+    const publishingA = harnessA.flow.publishCurrentCourse(PUBLISH_OPTS);
+    const baselineA = { ...harnessA.counts };
+    harnessA.docRef.current = verifiedDoc('Course B', 'custom-b');
+    const published: CommunityCourseDetail = {
+      id: 'course-1',
+      shortCode: '1234',
+    } as CommunityCourseDetail;
+    original.resolve(published);
+    const resultA = await publishingA;
+    assert.equal(resultA, published);
+    assert.equal(harnessA.counts.markPublished, 0, 'must not tag the new document');
+    assert.equal(harnessA.counts.markSaved, baselineA.markSaved);
+    assert.equal(harnessA.counts.setBlueprints, baselineA.setBlueprints);
+    assert.equal(harnessA.counts.showToast, baselineA.showToast);
+    assert.equal(harnessA.counts.cue, baselineA.cue);
+    assert.equal(harnessA.counts.syncAll, baselineA.syncAll);
 
-  const second = deferred<CommunityCourseDetail>();
-  const docC = verifiedDoc('Course C', 'custom-c');
-  const harnessC = makePublishHarness(docC, second.promise);
-  const publishingC = harnessC.flow.publishCurrentCourse(PUBLISH_OPTS);
-  const baselineC = { ...harnessC.counts };
-  harnessC.flags.destroyed = true;
-  second.resolve(published);
-  const resultC = await publishingC;
-  assert.equal(resultC, published);
-  assert.equal(harnessC.counts.markPublished, 0);
-  assert.equal(harnessC.counts.markSaved, baselineC.markSaved);
-  assert.equal(harnessC.counts.setBlueprints, baselineC.setBlueprints);
-  assert.equal(harnessC.counts.showToast, baselineC.showToast);
-  assert.equal(harnessC.counts.cue, baselineC.cue);
-  assert.equal(harnessC.counts.syncAll, baselineC.syncAll);
+    const second = deferred<CommunityCourseDetail>();
+    const docC = verifiedDoc('Course C', 'custom-c');
+    const harnessC = makePublishHarness(docC, second.promise);
+    const publishingC = harnessC.flow.publishCurrentCourse(PUBLISH_OPTS);
+    const baselineC = { ...harnessC.counts };
+    harnessC.flags.destroyed = true;
+    second.resolve(published);
+    const resultC = await publishingC;
+    assert.equal(resultC, published);
+    assert.equal(harnessC.counts.markPublished, 0);
+    assert.equal(harnessC.counts.markSaved, baselineC.markSaved);
+    assert.equal(harnessC.counts.setBlueprints, baselineC.setBlueprints);
+    assert.equal(harnessC.counts.showToast, baselineC.showToast);
+    assert.equal(harnessC.counts.cue, baselineC.cue);
+    assert.equal(harnessC.counts.syncAll, baselineC.syncAll);
 
-  // Normal completion still links and announces the published course.
-  const third = deferred<CommunityCourseDetail>();
-  const docD = verifiedDoc('Course D', 'custom-d');
-  const harnessD = makePublishHarness(docD, third.promise);
-  const publishingD = harnessD.flow.publishCurrentCourse(PUBLISH_OPTS);
-  third.resolve(published);
-  await publishingD;
-  assert.equal(harnessD.counts.markPublished, 1);
-  assert.equal(harnessD.counts.markPublishedArgs[0]?.id, 'custom-d');
-  setCommunityServiceForTests(null);
+    // Normal completion still links and announces the published course.
+    const third = deferred<CommunityCourseDetail>();
+    const docD = verifiedDoc('Course D', 'custom-d');
+    const harnessD = makePublishHarness(docD, third.promise);
+    const publishingD = harnessD.flow.publishCurrentCourse(PUBLISH_OPTS);
+    third.resolve(published);
+    await publishingD;
+    assert.equal(harnessD.counts.markPublished, 1);
+    assert.equal(harnessD.counts.markPublishedArgs[0]?.id, 'custom-d');
+  } finally {
+    setCommunityServiceForTests(null);
+  }
+});
+
+test('publish flow rejects concurrent reentrant publish calls until the first settles', async () => {
+  try {
+    const first = deferred<CommunityCourseDetail>();
+    const doc = verifiedDoc('Reentrant Course', 'custom-reent');
+    const harness = makePublishHarness(doc, first.promise);
+    const inFlight = harness.flow.publishCurrentCourse(PUBLISH_OPTS);
+    await assert.rejects(() => harness.flow.publishCurrentCourse(PUBLISH_OPTS), /already in progress/i);
+    const published = { id: 'course-r', shortCode: '9001' } as CommunityCourseDetail;
+    first.resolve(published);
+    assert.equal(await inFlight, published);
+    assert.equal(harness.counts.markPublished, 1);
+
+    // After settling, a subsequent publish succeeds cleanly.
+    const second = deferred<CommunityCourseDetail>();
+    setCommunityServiceForTests({
+      async publishCourse() {
+        return second.promise;
+      },
+    } as unknown as CommunityService);
+    const retry = harness.flow.publishCurrentCourse(PUBLISH_OPTS);
+    second.resolve(published);
+    assert.equal(await retry, published);
+    assert.equal(harness.counts.markPublished, 2);
+  } finally {
+    setCommunityServiceForTests(null);
+  }
 });
 
 test('getEditorItemSpan matches the sim registry for every kind including beehive and soulTube', () => {
@@ -547,4 +579,150 @@ test('escapeHtml also escapes single quotes', () => {
     escapeHtml(`<a title="x" data-y='z'>&`),
     '&lt;a title=&quot;x&quot; data-y=&#39;z&#39;&gt;&amp;',
   );
+});
+
+test('handleModalKeyDown guards non-Node event targets without throwing', () => {
+  withFakeDom((dom) => {
+    const modalCard = dom.document.createElement('div') as unknown as FakeElement;
+    let stopped = false;
+    let containsCalled = false;
+    const origContains = modalCard.contains.bind(modalCard);
+    modalCard.contains = (node) => {
+      containsCalled = true;
+      return origContains(node);
+    };
+    assert.doesNotThrow(() => {
+      handleModalKeyDown(
+        {
+          key: 'a',
+          target: dom.window as unknown as EventTarget,
+          preventDefault() {},
+          stopImmediatePropagation() {
+            stopped = true;
+          },
+        } as unknown as KeyboardEvent,
+        modalCard as unknown as HTMLElement,
+        () => {},
+      );
+    });
+    assert.equal(containsCalled, false);
+    assert.equal(stopped, true);
+  });
+});
+
+test('EditorContextToolbar Focus button tracks updated coordinates after drag/nudge', () => {
+  withFakeDom((dom) => {
+    const focused: number[] = [];
+    const toolbar = new EditorContextToolbar({
+      onFocusX: (x) => focused.push(x),
+      onDuplicateItem: () => {},
+      onDeleteItem: () => {},
+      onMutate: () => {},
+      canShow: () => true,
+    });
+    const fakeEl = toolbar.element as unknown as FakeElement;
+    // FakeElement.innerHTML does not parse markup, so stub querySelector to supply the Focus button.
+    let activeFocusBtn: FakeElement | null = null;
+    let focusBindCount = 0;
+    const stubbedEl = fakeEl as unknown as {
+      querySelector: (selector: string) => FakeElement | null;
+    };
+    const origQuery = stubbedEl.querySelector.bind(fakeEl);
+    stubbedEl.querySelector = (selector: string) => {
+      if (selector === '[data-act="focus"]') {
+        focusBindCount += 1;
+        activeFocusBtn = dom.document.createElement('button') as unknown as FakeElement;
+        return activeFocusBtn;
+      }
+      return origQuery(selector);
+    };
+
+    // Single item dragged from 1000 to 1650 (same selection signature, no DOM rebuild).
+    const doc = flatDoc('Toolbar Focus');
+    doc.items = [
+      { id: 'b1', kind: 'bear', x: 1000 },
+      { id: 'b2', kind: 'bear', x: 1200 },
+    ];
+    const baseState = {
+      doc,
+      tool: 'select' as const,
+      selection: { kind: 'item' as const, id: 'b1' },
+    } as Parameters<EditorContextToolbar['update']>[0];
+    toolbar.update(baseState);
+    assert.equal(focusBindCount, 1);
+    doc.items[0] = { ...doc.items[0], x: 1650 };
+    toolbar.update({ ...baseState, doc });
+    assert.equal(focusBindCount, 1, 'dragging must not rebind the Focus button');
+    activeFocusBtn!.trigger('click');
+
+    // Multi-item selection nudged together.
+    const multiState = {
+      doc,
+      tool: 'select' as const,
+      selection: { kind: 'items' as const, ids: ['b1', 'b2'] },
+    } as Parameters<EditorContextToolbar['update']>[0];
+    toolbar.update(multiState);
+    assert.equal(focusBindCount, 2);
+    doc.items[0] = { ...doc.items[0], x: 2000 };
+    doc.items[1] = { ...doc.items[1], x: 2400 };
+    toolbar.update({ ...multiState, doc });
+    assert.equal(focusBindCount, 2);
+    activeFocusBtn!.trigger('click');
+
+    // Terrain node moved from 4000 to 4300.
+    const nodeState = {
+      doc,
+      tool: 'terrain' as const,
+      selection: { kind: 'node' as const, index: 1 },
+    } as Parameters<EditorContextToolbar['update']>[0];
+    toolbar.update(nodeState);
+    assert.equal(focusBindCount, 3);
+    doc.surface[1] = { x: 4300, y: 3000 };
+    toolbar.update({ ...nodeState, doc });
+    assert.equal(focusBindCount, 3);
+    activeFocusBtn!.trigger('click');
+
+    // Summit moved from 8000 to 8600.
+    const summitState = {
+      doc,
+      tool: 'select' as const,
+      selection: { kind: 'summit' as const },
+    } as Parameters<EditorContextToolbar['update']>[0];
+    toolbar.update(summitState);
+    assert.equal(focusBindCount, 4);
+    doc.summitX = 8600;
+    toolbar.update({ ...summitState, doc });
+    assert.equal(focusBindCount, 4);
+    activeFocusBtn!.trigger('click');
+
+    assert.deepEqual(focused, [1650, 2200, 4300, 8600]);
+  });
+});
+
+test('getGhostWarning uses validationSpan for storm and soulTube boundary checks', () => {
+  const doc = flatDoc('Ghost Warning');
+  // Base camp clearance is CUSTOM_LIMITS.minClearanceFromStart.
+  const startEdge = CUSTOM_LIMITS.minClearanceFromStart;
+  const stormAtStart: CustomItem = { id: 'st1', kind: 'storm', x: startEdge };
+  assert.equal(getGhostWarning(stormAtStart, doc), null, 'storm at exact clearance matches validation');
+  const stormInside: CustomItem = { id: 'st2', kind: 'storm', x: startEdge - 1 };
+  assert.equal(getGhostWarning(stormInside, doc), 'BASE CAMP ZONE');
+
+  // soulTube visual span extends by rejectOffsetX/expressOffsetX, but validation checks item.x.
+  const tubeAtStart: CustomItem = {
+    id: 'tu1',
+    kind: 'soulTube',
+    x: startEdge,
+    rejectOffsetX: -300,
+    expressOffsetX: 300,
+  };
+  assert.equal(getGhostWarning(tubeAtStart, doc), null, 'soulTube at exact clearance matches validation');
+  const tubeNearSummit: CustomItem = {
+    id: 'tu2',
+    kind: 'soulTube',
+    x: doc.summitX - CUSTOM_LIMITS.minClearanceFromSummit,
+    rejectOffsetX: -300,
+    expressOffsetX: 400,
+  };
+  assert.equal(getGhostWarning(tubeNearSummit, doc), null);
 });

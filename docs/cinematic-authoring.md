@@ -18,7 +18,7 @@ Concise developer guide for building and integrating campaign cinematics (Phases
 ## Hard Boundaries
 
 - Never import `three`, `window`, `document`, or `src/cinematics/*` inside `src/sim/**`.
-- Keep career rewards, promotions, Gold Stars, and first-clear transactions inside `src/main.ts` / `CareerStore` — **never** inside cinematic completion callbacks.
+- Keep career rewards, promotions, Gold Stars, and first-clear transactions inside `src/app/climb-session.ts` (`ClimbSession`) / `CareerStore` — **never** inside cinematic completion callbacks.
 - Only mark films handled through `StoryDirector`'s `onFilmHandled` hook (already gated to genuine eligible casual campaign runs). Previews and manual replays never mutate `handledFilms`.
 - Keep `src/audio/game-audio.ts` ≤ 350 lines (enforced by `tests/audio.test.ts`). Put new Phase 3+ film synthesis cues in `src/audio/story-audio.ts`.
 - Keep main menu primary play button label as **`Start climb`** unless explicitly instructed otherwise.

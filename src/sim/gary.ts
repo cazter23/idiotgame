@@ -1419,6 +1419,8 @@ export class Gary {
     this.lastIncomingAlertAt = -1e9;
     this.speechCue = 'babble';
     this.frustrationMs = 0;
+    this.facing = 1;
+    this.miracleSurgeUntil = 0;
     this.resetZeal();
     this.ignoreImpactUntil = withGrace ? now + GARY.respawnGraceMs : 0;
     this.respawnGraceUntil = withGrace ? now + GARY.respawnGraceMs : 0;

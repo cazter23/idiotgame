@@ -490,3 +490,50 @@ test('debugElectrifyNearestPillar works at 0 Faith with snapped body, and debugS
   sim.powers.gust(sim.gary.x, sim.gary.y, sim.gary.x + 80, sim.gary.y);
   assert.ok(sim.drainEvents().some((e) => e.type === 'gust'), 'gust cooldown must not lock up after rewinding clock to 0:00');
 });
+
+test('debugSetClock resyncs clutch cooldowns and Double Booking slot-2 timers', () => {
+  const sim = new Sim({
+    level: makeTestLevel({
+      surface: [
+        { x: -200, y: 1800 },
+        { x: 2000, y: 1800 },
+      ],
+      summitX: 1800,
+    }),
+    seed: SEED,
+    doubleBooking: { shiftLength: 'full' },
+  });
+  run(sim, 3);
+  sim.killGary('Test P2 down', 'splat', sim.gary2!);
+  ticks(sim, 1);
+  assert.ok(sim.ragdoll2, 'expected ragdoll2 after P2 death');
+  sim.ragdoll2.lastThudAt = sim.now;
+  sim.ragdoll2.holdUntil = sim.now + 4000;
+
+  const priv = sim as unknown as {
+    synergyCooldowns: {
+      lastClutchAt: number;
+      lastClutchAtByActor: Record<1 | 2, number>;
+    };
+    lastPowerByActor: Record<1 | 2, { at: number; kind: string }>;
+    peril2: { since: number | null; last: number; helped: boolean; helper: string; clutch: boolean };
+    pendingShrine2: { until: number; helper: string; clutch: boolean } | null;
+  };
+  priv.synergyCooldowns.lastClutchAt = sim.now;
+  priv.synergyCooldowns.lastClutchAtByActor[1] = sim.now;
+  priv.synergyCooldowns.lastClutchAtByActor[2] = sim.now;
+  priv.lastPowerByActor[2].at = sim.now;
+  priv.peril2 = { since: sim.now - 500, last: sim.now, helped: true, helper: 'gust', clutch: true };
+  priv.pendingShrine2 = { until: sim.now + 1000, helper: 'gust', clutch: true };
+
+  sim.debugSetClock(0);
+
+  assert.equal(sim.ragdoll2.lastThudAt, -1e9);
+  assert.equal(sim.ragdoll2.holdUntil, 4000);
+  assert.equal(priv.synergyCooldowns.lastClutchAt, -1e9);
+  assert.equal(priv.synergyCooldowns.lastClutchAtByActor[1], -1e9);
+  assert.equal(priv.synergyCooldowns.lastClutchAtByActor[2], -1e9);
+  assert.equal(priv.lastPowerByActor[2].at, -1e9);
+  assert.equal(priv.peril2.since, null);
+  assert.equal(priv.pendingShrine2, null);
+});

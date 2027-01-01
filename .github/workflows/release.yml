@@ -30,18 +30,40 @@ jobs:
         env:
           RELEASE_VERSION: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
         run: node scripts/build-launcher.mjs --all
+      - name: Check bundle chunk splitting
+        run: node scripts/check-bundle.mjs
       - name: Test launcher against embedded game
         run: cd launcher && go test -v ./...
       - name: Package release archives
         run: |
           set -euo pipefail
-          shopt -s nullglob
           mkdir -p release
           cd dist-launcher
-          for f in keep-gary-alive-windows-*.exe; do zip -q "../release/${f%.exe}.zip" "$f"; done
-          for f in keep-gary-alive-linux-* keep-gary-alive-darwin-*; do chmod +x "$f"; tar -czf "../release/$f.tar.gz" "$f"; done
+          expected_win=(
+            keep-gary-alive-windows-amd64.exe
+            keep-gary-alive-windows-arm64.exe
+          )
+          expected_unix=(
+            keep-gary-alive-linux-amd64
+            keep-gary-alive-linux-arm64
+            keep-gary-alive-darwin-amd64
+            keep-gary-alive-darwin-arm64
+          )
+          for f in "${expected_win[@]}" "${expected_unix[@]}"; do
+            if [[ ! -f "$f" ]]; then
+              echo "Missing expected launcher binary: dist-launcher/$f" >&2
+              exit 1
+            fi
+          done
+          for f in "${expected_win[@]}"; do zip -q "../release/${f%.exe}.zip" "$f"; done
+          for f in "${expected_unix[@]}"; do chmod +x "$f"; tar -czf "../release/$f.tar.gz" "$f"; done
           cd ../release
-          sha256sum * > SHA256SUMS.txt
+          archives=(*.zip *.tar.gz)
+          if (( ${#archives[@]} != 6 )); then
+            echo "Expected 6 release archives, found ${#archives[@]}" >&2
+            exit 1
+          fi
+          sha256sum "${archives[@]}" > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
           name: keep-gary-alive-release

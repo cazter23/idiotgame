@@ -189,3 +189,27 @@ test('commitIfChanged skips unchanged states and notifies subscribers only on re
     assert.equal(writes.length, 2);
   });
 });
+
+test('future schemaVersion saves return migrated: false and are never downgraded in localStorage', () => {
+  withFakeDom(() => {
+    const writes = trackStorageWrites();
+    const payloads = [
+      { ...emptyCareerState(), schemaVersion: CAREER_SCHEMA_VERSION + 1, goldStars: 77 },
+      { schemaVersion: CAREER_SCHEMA_VERSION + 2, goldStars: 88 },
+    ];
+    for (const payload of payloads) {
+      const raw = JSON.stringify(payload);
+      localStorage.setItem(CAREER_STORAGE_KEY, raw);
+      writes.length = 0;
+
+      const meta = parseCareerStateWithMeta(raw);
+      assert.equal(meta.migrated, false, 'future schemaVersion must not trigger migration');
+      assert.equal(meta.state.goldStars, payload.goldStars);
+
+      const store = new CareerStore();
+      assert.equal(store.goldStars, payload.goldStars);
+      assert.equal(writes.length, 0, 'older build must never clobber future schemaVersion save on load');
+      assert.equal(localStorage.getItem(CAREER_STORAGE_KEY), raw);
+    }
+  });
+});

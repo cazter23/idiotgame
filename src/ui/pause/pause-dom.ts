@@ -663,7 +663,7 @@ export function renderPauseMenu(ctx: PauseMenuContext) {
         nextSub = formatSprintTime(targetSeconds * 1000);
       } else {
         nextValue = 'Deity!';
-        nextSub = `< ${formatSprintTime(targets.deitySeconds * 1000)}`;
+        nextSub = `&lt; ${formatSprintTime(targets.deitySeconds * 1000)}`;
       }
     }
     ui.stats.innerHTML =

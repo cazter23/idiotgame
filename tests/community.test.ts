@@ -22,6 +22,8 @@ import {
 } from '../src/community/host-bridge';
 import { LocalCommunityService } from '../src/community/local-service';
 import { HttpCommunityService } from '../src/community/http-service';
+import { requestCommunityJson, type CommunityHttpMessages } from '../src/community/http-client';
+import { HttpSprintLeaderboardService } from '../src/community/sprint-leaderboard-http';
 import { decodeCustomLevel, encodeCustomLevel } from '../src/sim/custom-codec';
 import { compileCustomLevel } from '../src/sim/custom-level';
 import { CUSTOM_TEMPLATES } from '../src/sim/custom-templates';
@@ -520,8 +522,160 @@ test('host bridge rejects protocol-relative URLs and normalizes share origins', 
       win.__KGA_HOST__ = { apiBaseUrl: '/api/kga/', shareOrigin: 'http://portal.example.com/foo?q=1' };
       assert.equal(resolveCommunityApiUrl(), '/api/kga');
       assert.equal(resolveShareBaseUrl(), 'http://portal.example.com/foo/');
+
+      // ASCII tab/newline/control-character URL bypasses and malformed non-string payloads.
+      win.__KGA_HOST__ = { apiBaseUrl: '/\t/evil.com', shareOrigin: 12345 as unknown as string };
+      assert.equal(resolveCommunityApiUrl(), '');
+      assert.equal(resolveShareBaseUrl(), 'https://game.example.com/idiotgame/');
+
+      win.__KGA_HOST__ = { apiBaseUrl: '/\n/user:pass@evil.com', shareOrigin: { bad: true } as unknown as string };
+      assert.equal(resolveCommunityApiUrl(), '');
+      assert.equal(resolveShareBaseUrl(), 'https://game.example.com/idiotgame/');
+
+      win.__KGA_HOST__ = { apiBaseUrl: ['https://evil.example'] as unknown as string };
+      assert.equal(resolveCommunityApiUrl(), '');
     } finally {
       win.__KGA_HOST__ = undefined;
+      resetHostBridgeForTests();
+    }
+  });
+});
+
+test('host message bridge ignores non-string event.origin and payload URL fields without throwing', () => {
+  withFakeDom((dom) => {
+    const win = dom.window as unknown as {
+      parent?: { postMessage: (msg: unknown, targetOrigin: string) => void };
+      location?: { origin: string; pathname: string };
+    };
+    const fakeParent = { postMessage() {} };
+    win.parent = fakeParent;
+    win.location = { origin: 'https://game.example.com', pathname: '/idiotgame/' };
+    try {
+      resetHostBridgeForTests();
+      initHostMessageBridge({ allowedOrigins: ['https://portal.example.com'] });
+      assert.doesNotThrow(() => {
+        dom.dispatchWindow('message', {
+          source: fakeParent,
+          origin: 42 as unknown as string,
+          data: { type: 'kga:host-init', payload: { apiBaseUrl: 'https://portal.example.com/api' } },
+        });
+        dom.dispatchWindow('message', {
+          source: fakeParent,
+          origin: 'https://portal.example.com',
+          data: {
+            type: 'kga:host-init',
+            payload: { apiBaseUrl: { nested: true }, shareOrigin: 99 },
+          },
+        });
+      });
+      assert.equal(resolveCommunityApiUrl(), '');
+      assert.equal(resolveShareBaseUrl(), 'https://game.example.com/idiotgame/');
+    } finally {
+      resetHostBridgeForTests();
+    }
+  });
+});
+
+test('LocalCommunityService re-seeds and persists when COURSES_KEY is cleared or corrupted', async () => {
+  await withFakeDom(async () => {
+    resetHostBridgeForTests();
+    const service = new LocalCommunityService();
+    const initial = await service.listCourses({ tab: 'featured' });
+    assert.ok(initial.items.length >= 3);
+
+    // Clear storage after memoryCourses was populated: should re-seed and persist back.
+    localStorage.removeItem('kga:community:courses:v1');
+    const afterClear = await service.listCourses({ tab: 'featured' });
+    assert.ok(afterClear.items.length >= 3);
+    const persistedAfterClear = localStorage.getItem('kga:community:courses:v1');
+    assert.ok(persistedAfterClear && Array.isArray(JSON.parse(persistedAfterClear)));
+
+    // Corrupt storage to non-array JSON: should re-seed and persist back instead of stale memory.
+    localStorage.setItem('kga:community:courses:v1', '{"not":"an-array"}');
+    const afterCorrupt = await service.listCourses({ tab: 'featured' });
+    assert.ok(afterCorrupt.items.length >= 3);
+    const persistedAfterCorrupt = localStorage.getItem('kga:community:courses:v1');
+    assert.ok(persistedAfterCorrupt && Array.isArray(JSON.parse(persistedAfterCorrupt)));
+  });
+});
+
+test('requestCommunityJson preserves Headers instances and tuple header arrays', async () => {
+  await withFakeDom(async () => {
+    resetHostBridgeForTests();
+    const prevFetch = globalThis.fetch;
+    const seen: Array<Record<string, string>> = [];
+    const messages: CommunityHttpMessages = {
+      timeout: 'timeout',
+      offline: 'offline',
+      unexpectedResponse: 'unexpected',
+      notFound: 'not found',
+      unauthorized: 'unauthorized',
+      rateLimited: 'rate limited',
+      invalid: 'invalid',
+      server: 'server',
+    };
+    try {
+      globalThis.fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+        seen.push((init?.headers ?? {}) as Record<string, string>);
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }) as typeof fetch;
+
+      await requestCommunityJson(
+        'https://portal.example.com',
+        '/from-headers',
+        { headers: new Headers({ 'X-Custom-One': 'alpha', 'Content-Type': 'text/plain' }), body: 'hi' },
+        { messages },
+      );
+      await requestCommunityJson(
+        'https://portal.example.com',
+        '/from-tuples',
+        { headers: [['X-Custom-Two', 'beta']] },
+        { messages },
+      );
+
+      assert.equal(seen[0]['x-custom-one'], 'alpha');
+      assert.equal(seen[0]['Content-Type'], 'text/plain');
+      assert.equal(seen[0].Accept, 'application/json');
+      assert.ok(seen[0]['X-KGA-Device']?.startsWith('dev-'));
+      assert.equal(seen[1]['x-custom-two'], 'beta');
+      assert.equal(seen[1].Accept, 'application/json');
+      assert.ok(seen[1]['X-KGA-Device']?.startsWith('dev-'));
+    } finally {
+      globalThis.fetch = prevFetch;
+      resetHostBridgeForTests();
+    }
+  });
+});
+
+test('HttpSprintLeaderboardService turns null/non-object 200 JSON into CommunityError(server)', async () => {
+  await withFakeDom(async () => {
+    resetHostBridgeForTests();
+    const prevFetch = globalThis.fetch;
+    let body = 'null';
+    try {
+      globalThis.fetch = (async () =>
+        new Response(body, { status: 200, headers: { 'Content-Type': 'application/json' } })) as typeof fetch;
+
+      const service = new HttpSprintLeaderboardService('https://portal.example.com/api/kga');
+      for (const payload of ['null', '[]', '"text"', '42']) {
+        body = payload;
+        await assert.rejects(
+          () => service.getBoard('tutorial', 1),
+          (err: unknown) => err instanceof CommunityError && err.code === 'server',
+        );
+        await assert.rejects(
+          () =>
+            service.submitRun({
+              levelId: 'tutorial',
+              courseRevision: 1,
+              timeMs: 12_000,
+              loadout: ['gust', 'earth', 'boulder'],
+            }),
+          (err: unknown) => err instanceof CommunityError && err.code === 'server',
+        );
+      }
+    } finally {
+      globalThis.fetch = prevFetch;
       resetHostBridgeForTests();
     }
   });

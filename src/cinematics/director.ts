@@ -140,6 +140,7 @@ export class StoryDirector {
       return this.playDefinition(existing, opts);
     }
     if (!this.registry.has(filmId)) {
+      this.cancelAll();
       const err = new Error(`Cinematic '${filmId}' is not registered.`);
       this.handleFailure(filmId, opts.kind, err, opts.onDone, opts.onError);
       return false;

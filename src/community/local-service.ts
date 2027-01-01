@@ -224,7 +224,6 @@ export class LocalCommunityService implements CommunityService {
     } else if (this.memoryCourses) {
       return this.memoryCourses;
     }
-    if (this.memoryCourses) return this.memoryCourses;
     const seeded = createSeededLocalCourses();
     this.memoryCourses = seeded;
     writeJson(COURSES_KEY, seeded);

@@ -268,7 +268,7 @@ export function updateFinale(
         entry.group.visible = false;
         entry.ghost.visible = true;
       } else {
-        if (!entry.group.visible) entry.litAt = t;
+        if (!entry.group.visible || t < entry.litAt) entry.litAt = t;
         entry.uniforms.uSweep.value = reducedMotion ? 2 : (t - entry.litAt) * 2.8;
         entry.group.visible = true;
         entry.ghost.visible = false;

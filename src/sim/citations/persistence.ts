@@ -128,9 +128,17 @@ export function parseCareerStateWithMeta(
       return { state: empty, migrated: true };
     }
     const saved = parsedJson as Partial<CareerState> & { version?: number };
+    const isFutureSchema =
+      typeof saved.schemaVersion === 'number' &&
+      Number.isFinite(saved.schemaVersion) &&
+      saved.schemaVersion > CAREER_SCHEMA_VERSION;
     let migrated =
-      typeof saved.schemaVersion !== 'number' || saved.schemaVersion !== CAREER_SCHEMA_VERSION;
-    if (!hasPersistedCareerShape(parsedJson as Record<string, unknown>, empty)) migrated = true;
+      typeof saved.schemaVersion !== 'number' ||
+      !Number.isFinite(saved.schemaVersion) ||
+      saved.schemaVersion < CAREER_SCHEMA_VERSION;
+    if (!isFutureSchema && !hasPersistedCareerShape(parsedJson as Record<string, unknown>, empty)) {
+      migrated = true;
+    }
 
     const mountainIds = LEVELS.map((level) => level.id);
     const unlockedCitations = validIds(saved.unlockedCitations, ALL_CITATION_IDS);
@@ -145,12 +153,13 @@ export function parseCareerStateWithMeta(
     const isChronoTrophyMigrated = saved.chronoTrophyMigrated === true;
     const isStoryMigrated = saved.storyMigrated === true;
     if (
-      !isV2 ||
-      !isProgressionMigrated ||
-      !isMirageRankMigrated ||
-      !isAudacityRankMigrated ||
-      !isChronoTrophyMigrated ||
-      !isStoryMigrated
+      !isFutureSchema &&
+      (!isV2 ||
+        !isProgressionMigrated ||
+        !isMirageRankMigrated ||
+        !isAudacityRankMigrated ||
+        !isChronoTrophyMigrated ||
+        !isStoryMigrated)
     ) {
       migrated = true;
     }

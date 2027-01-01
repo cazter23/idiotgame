@@ -380,7 +380,8 @@ export function computeCareerRank(
   if (state.progressionUnlockedAll) {
     return HR_RANKS[HR_RANKS.length - 1];
   }
-  const dayShiftIds = scopeToDayShift(allLevelIds);
+  const scopedIds = scopeToDayShift(allLevelIds);
+  const dayShiftIds = scopedIds.length > 0 ? scopedIds : DAY_SHIFT_CAMPAIGN.levelIds;
   let current = HR_RANKS[0];
   for (let i = 1; i < HR_RANKS.length; i++) {
     const candidate = HR_RANKS[i];
