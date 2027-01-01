@@ -9,8 +9,16 @@ interface PlayingTrack {
   gain: GainNode;
 }
 
-/** Every looping climb soundtrack (Sunny Foothills + Mountains 2-6) eligible for the synth fallback. */
-const CLIMB_TRACKS: ReadonlySet<MusicTrack> = new Set(['climb', 'blunder', 'wipeout', 'sizzle', 'mirage', 'audacity']);
+/** Non-climb tracks (menus, editor, summary, ending) excluded from the climb synth fallback. */
+const NON_CLIMB_TRACKS: ReadonlySet<string> = new Set(['menu', 'editor', 'summary', 'ending']);
+
+/**
+ * True for any looping mountain climb soundtrack (Sunny Foothills, Mountains 2-6, and future
+ * Night Shift / expansion tracks) eligible for the fallback synth loop if MP3 decoding fails.
+ */
+export function isClimbMusicTrack(track: string): boolean {
+  return !NON_CLIMB_TRACKS.has(track) && !track.startsWith('cutscene-');
+}
 
 /**
  * Plays the looping menu and climb soundtrack with smooth crossfades, loading each track lazily
@@ -20,6 +28,8 @@ export class Score {
   private readonly buffers: Partial<Record<MusicTrack, AudioBuffer>> = {};
   private readonly requested = new Set<MusicTrack>();
   private readonly failed = new Set<MusicTrack>();
+  private readonly attempts = new Map<MusicTrack, number>();
+  private readonly retryAt = new Map<MusicTrack, number>();
   private readonly fading = new Set<PlayingTrack>();
   private desired: MusicTrack | null = null;
   private active?: PlayingTrack;
@@ -92,7 +102,10 @@ export class Score {
 
   /** Drives the fallback synth loop only when the climb MP3 could not be loaded or decoded. */
   update(obsessed: boolean) {
-    if (!this.desired || !CLIMB_TRACKS.has(this.desired) || !this.failed.has(this.desired)) return;
+    if (!this.desired) return;
+    // Retry failed soundtracks lazily after a cooldown (bounded attempts).
+    if (this.failed.has(this.desired)) this.ensureTrack(this.desired);
+    if (this.filmTrack === this.desired || !isClimbMusicTrack(this.desired) || !this.failed.has(this.desired)) return;
     const { currentTime } = this.context;
     // A backgrounded tab can miss frames. Pick up the phrase without playing missed notes all at once.
     if (this.nextNote < currentTime) this.nextNote = currentTime + MUSIC.lead;
@@ -114,12 +127,21 @@ export class Score {
 
   private ensureTrack(name: MusicTrack) {
     if (this.requested.has(name)) return;
+    const attempts = this.attempts.get(name) ?? 0;
+    if (attempts >= SOUNDTRACK.trackMaxAttempts) return;
+    const retryAt = this.retryAt.get(name);
+    if (retryAt !== undefined && this.context.currentTime < retryAt) return;
     this.requested.add(name);
+    this.attempts.set(name, attempts + 1);
     void this.loader.loadTrack(name).then((buffer) => {
+      this.requested.delete(name);
       if (!buffer) {
         this.failed.add(name);
+        this.retryAt.set(name, this.context.currentTime + SOUNDTRACK.trackRetryCooldown);
         return;
       }
+      this.failed.delete(name);
+      this.retryAt.delete(name);
       this.buffers[name] = buffer;
       if (this.desired === name && this.active?.track !== name) {
         const hadActive = Boolean(this.active);

@@ -19,6 +19,10 @@ type GamepadWithHaptics = Gamepad & {
   vibrationActuator?: RumbleActuator;
 };
 
+function swallowRejection(result: Promise<string> | void): void {
+  if (result && typeof result.catch === 'function') void result.catch(() => {});
+}
+
 /**
  * Coordinates gamepad dual-rumble and optional mobile `navigator.vibrate` haptics.
  * Driven purely from SimEvents and UI cues — never touches `src/sim/**`.
@@ -75,12 +79,12 @@ export class HapticsController {
       const actuator = pad?.vibrationActuator;
       if (actuator?.playEffect) {
         try {
-          void actuator.playEffect('dual-rumble', {
+          swallowRejection(actuator.playEffect('dual-rumble', {
             startDelay: 0,
             duration: ms,
             strongMagnitude: s,
             weakMagnitude: w,
-          });
+          }));
         } catch {
           // Ignore unsupported browser/controller actuator errors.
         }
@@ -127,12 +131,12 @@ export class HapticsController {
     const actuator = pad?.vibrationActuator;
     if (!actuator?.playEffect) return;
     try {
-      void actuator.playEffect('dual-rumble', {
+      swallowRejection(actuator.playEffect('dual-rumble', {
         startDelay: 0,
         duration: ms,
         strongMagnitude: strong,
         weakMagnitude: weak,
-      });
+      }));
     } catch {
       // Ignore unsupported browser/controller actuator errors.
     }
@@ -140,10 +144,11 @@ export class HapticsController {
 
   /** Subtle tactile tick for gamepad menu navigation and button presses. */
   uiTick() {
+    if (this.level === 'off') return;
     if (this.hasCoopPads()) {
       const index = this.coopPads[1] ?? this.coopPads[2];
       if (index === null || index === undefined) return;
-      this.playPad(index, 0, this.level === 'off' ? 0 : this.level === 'low' ? 0.063 : 0.14, 24);
+      this.playPad(index, 0, this.level === 'low' ? 0.063 : 0.14, 24);
       return;
     }
     if (this.activeGamepadIndex === null) return;
@@ -378,8 +383,10 @@ export class HapticsController {
     const actuator = pad?.vibrationActuator;
     if (!actuator) return;
     try {
-      if (actuator.reset) void actuator.reset();
-      else if (actuator.playEffect) void actuator.playEffect('dual-rumble', { duration: 1, strongMagnitude: 0, weakMagnitude: 0 });
+      if (actuator.reset) swallowRejection(actuator.reset());
+      else if (actuator.playEffect) {
+        swallowRejection(actuator.playEffect('dual-rumble', { duration: 1, strongMagnitude: 0, weakMagnitude: 0 }));
+      }
     } catch {
       // Ignore.
     }

@@ -1017,6 +1017,7 @@ export class EditorGizmos {
 
   private readonly onKeyDown = (e: KeyboardEvent): void => {
     if (!this.visible) return;
+    if (e.target instanceof HTMLElement && e.target.closest('.ed-modal-overlay, .ed-modal-card, dialog')) return;
     if (e.key === 'Escape' && this.linkingPadId) {
       e.preventDefault();
       this.cancelLinking();
@@ -1163,12 +1164,14 @@ export class EditorGizmos {
         let dx = world.x - drag.startWorld.x;
         let dy = world.y - drag.startWorld.y;
         if (step > 0) {
-          dx = Math.round((drag.primaryX + dx) / step) * step - drag.primaryX;
+          if (Math.abs(dx) > 1e-6) {
+            dx = Math.round((drag.primaryX + dx) / step) * step - drag.primaryX;
+          }
           const yOrigin = drag.items.find((d) => {
             const it = this.doc?.items.find((entry) => entry.id === d.id);
             return it ? canAdjustItemYLocal(it) : false;
           });
-          if (yOrigin) {
+          if (yOrigin && Math.abs(dy) > 1e-6) {
             dy = Math.round((yOrigin.anchor.y + dy) / step) * step - yOrigin.anchor.y;
           }
         }

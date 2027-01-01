@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import Matter from 'matter-js';
 import { ICE } from '../src/sim/config';
-import type { IceZoneDef, LevelDef, Pt } from '../src/sim/level';
+import type { IceZoneDef, LevelDef, PlatformDef, Pt } from '../src/sim/level';
 import { Sim } from '../src/sim/sim';
 import { RollingBoulder } from '../src/sim/hazards';
 import { createGrassUniforms, meadow } from '../src/render/meadow';
@@ -13,6 +13,7 @@ import { SEED, run, ticks } from './helpers';
 function makeIceLevel(opts: {
   surface?: Pt[];
   iceZones?: IceZoneDef[];
+  platforms?: PlatformDef[];
   startX?: number;
 } = {}): LevelDef {
   const surface = opts.surface ?? [
@@ -36,6 +37,7 @@ function makeIceLevel(opts: {
     boulderZones: [],
     storms: [],
     iceZones: opts.iceZones ?? [{ x1: 300, x2: 900 }],
+    platforms: opts.platforms,
   };
 }
 
@@ -207,4 +209,27 @@ test('ice terrain simulation is deterministic for the same seed', () => {
   assert.equal(a.gary.x, b.gary.x);
   assert.equal(a.gary.y, b.gary.y);
   assert.equal(a.gary.body.velocity.x, b.gary.body.velocity.x);
+});
+
+test('ice-styled platforms set Gary onIce even outside ground iceZones', () => {
+  const sim = new Sim({
+    level: makeIceLevel({
+      iceZones: [],
+      platforms: [{ x1: 120, x2: 460, y: 1900, style: 'ice', solid: true }],
+      startX: 200,
+    }),
+    seed: SEED,
+  });
+  // Place Gary directly on top of the elevated ice platform (outside any ground iceZone).
+  Matter.Body.setPosition(sim.gary.body, { x: 200, y: 1900 - 20 });
+  Matter.Body.setVelocity(sim.gary.body, { x: 0, y: 0 });
+  ticks(sim, 20);
+  assert.equal(sim.terrain.isIceAt(sim.gary.x), false, 'platform x is outside ground iceZones');
+  assert.equal(sim.gary.onIce, true, 'standing on an ice-styled platform must set gary.onIce = true');
+
+  // Drop Gary back onto regular dirt ground -> onIce clears.
+  Matter.Body.setPosition(sim.gary.body, { x: 600, y: 2000 - 20 });
+  Matter.Body.setVelocity(sim.gary.body, { x: 0, y: 0 });
+  ticks(sim, 15);
+  assert.equal(sim.gary.onIce, false, 'standing on regular ground outside iceZones must clear onIce');
 });

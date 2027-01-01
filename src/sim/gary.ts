@@ -1,8 +1,9 @@
-import { resort } from './levels/resort';
 import Matter from 'matter-js';
 import { BEEHIVE, CAT, CHALLENGE, FRIEND_MODE, GARY, ICE, POND, QUICKSAND, SKILL, SPRINT, TICK_MS, WIPEOUT } from './config';
 import type { Modifiers, SimDebugFlags, SimEvent } from './sim';
 import type { GameMode, LevelDef } from './level';
+import type { ModeCapabilities } from './game-mode';
+import type { TrialPhysicsConfig } from './mountains';
 import type { GaryAct, GaryTrap, Hazard } from './hazards';
 import type { PowerKind } from './powers';
 import type { PlayerSlot } from './coop';
@@ -80,10 +81,14 @@ const POOL_CUES = new WeakMap<readonly string[], SpeechCue>([
 
 export interface Clock {
   readonly level?: LevelDef;
+  readonly engine?: { readonly gravity: Matter.Gravity };
   readonly modifiers: Readonly<Modifiers>;
   readonly debug: Readonly<SimDebugFlags>;
   readonly now: number;
   readonly mode: GameMode;
+  readonly capabilities: Readonly<ModeCapabilities>;
+  /** Optional ski-trial locomotion overrides provided by the active mountain director. */
+  readonly trialPhysics?: TrialPhysicsConfig;
   /** How high he is, in metres (for what he chats about). */
   readonly altitude: number;
   /** Optional terrain slope query (rad, y down: positive = downhill right) for momentum physics. */
@@ -199,7 +204,7 @@ export class Gary {
   /** He lets the opening message have the stage before he starts chatting. */
   private nextChatAt = 2500;
   get trialPhysics() {
-    return !!this.clock.level?.resort;
+    return Boolean(this.clock.trialPhysics);
   }
 
   private jumpArmed = false;
@@ -255,7 +260,7 @@ export class Gary {
   private readonly ignoredHazardUntil = new Map<number, number>();
 
   constructor(
-    world: Matter.World,
+    private readonly world: Matter.World,
     private clock: Clock,
     x: number,
     y: number,
@@ -370,20 +375,20 @@ export class Gary {
 
   /** Sunset Sprint walking speed multiplier from Zeal plus any post-miracle surge. */
   zealSpeedFactor(now: number) {
-    if (this.clock.mode !== 'sprint') return 1;
+    if (!this.clock.capabilities.zealEnabled) return 1;
     const base = SPRINT.baseSpeedFactor + (SPRINT.maxSpeedFactor - SPRINT.baseSpeedFactor) * this.zeal;
     return base * (now < this.miracleSurgeUntil ? SPRINT.miracleSurgeFactor : 1);
   }
 
   /** Add Zeal (clamped to 0..1) and emit tier transitions upward. */
   boostZeal(amount: number) {
-    if (this.clock.mode !== 'sprint') return;
+    if (!this.clock.capabilities.zealEnabled) return;
     this.zeal = Math.min(1, Math.max(0, this.zeal + amount));
     this.emitZealTiers();
   }
 
   resetZeal() {
-    if (this.clock.mode !== 'sprint') return;
+    if (!this.clock.capabilities.zealEnabled) return;
     this.zeal = 0;
     this.zealTier = 0;
     this.miracleSurgeUntil = 0;
@@ -404,7 +409,7 @@ export class Gary {
   }
 
   private updateZeal(now: number, dt: number, moved: number, grounded: boolean) {
-    if (this.clock.mode !== 'sprint' || !this.alive || this.state === 'won') return;
+    if (!this.clock.capabilities.zealEnabled || !this.alive || this.state === 'won') return;
     const forwardDx = this.x - this.previousX;
     const makingProgress = (moved > 0.35 && forwardDx > 0) || (!grounded && this.body.velocity.x > 1.5);
     if (this.state === 'wander' || this.state === 'notice' || this.panicking) {
@@ -597,16 +602,18 @@ export class Gary {
   ) {
     const dt = TICK_MS;
     let grounded = this.grounded(now);
-    if (this.trialPhysics && this.alive && this.state !== 'won') {
-      const jumpX = this.clock.level?.resort ? resort.summitLip : WIPEOUT.jumpX;
+    const trialCfg = this.clock.trialPhysics;
+    if (trialCfg && this.alive && this.state !== 'won') {
+      const jumpX = trialCfg.jumpLipX;
       const vx = this.body.velocity.x;
-      if (this.jumpArmed && grounded && this.lastX < jumpX && this.x >= jumpX && (this.clock.level?.resort ? vx > 0 : vx >= WIPEOUT.jumpSpeed) && !this.trap) {
+      const fastEnough = trialCfg.minJumpSpeed <= 0 ? vx > 0 : vx >= trialCfg.minJumpSpeed;
+      if (this.jumpArmed && grounded && this.lastX < jumpX && this.x >= jumpX && fastEnough && !this.trap) {
         // Only a fast crossing of the lip converts the descent into a jump.
         this.lastGroundAt = -1e9;
         grounded = false;
         this.ignoreImpactUntil = Math.max(this.ignoreImpactUntil, now + WIPEOUT.launchGraceMs);
         Matter.Body.setVelocity(this.body, {
-          x: Math.min(GARY.maxGroundSpeed, Math.max(this.clock.level?.resort ? WIPEOUT.summitSpeed : 0, vx + WIPEOUT.jumpPush)),
+          x: Math.min(GARY.maxGroundSpeed, Math.max(trialCfg.minLaunchVx, vx + WIPEOUT.jumpPush)),
           y: -WIPEOUT.jumpLift,
         });
         this.jumpArmed = false;
@@ -690,7 +697,7 @@ export class Gary {
       this.frustrationMs = 0;
       this.stuckMs = 0;
       this.engaging = true;
-      if (this.clock.mode === 'sprint') this.updateZeal(now, dt, moved, grounded);
+      if (this.clock.capabilities.zealEnabled) this.updateZeal(now, dt, moved, grounded);
       return;
     }
 
@@ -799,7 +806,7 @@ export class Gary {
         const noticeMs =
           GARY.noticeMs *
           (this.clock.modifiers.extraDumb ? CHALLENGE.noticeFactor : 1) *
-          (this.clock.mode === 'sprint' ? SPRINT.noticeFactor : 1);
+          (this.clock.capabilities.sprintNoticeFactor ? SPRINT.noticeFactor : 1);
         const t = this.target;
         if (!t || t.removed || !t.alluring(now)) {
           this.loseInterest(now, this.line((t && LINES.gone[t.kind]) || LINES.goneAny), forgetMs(t, 2000), 'aww');
@@ -914,7 +921,7 @@ export class Gary {
       }
     }
 
-    if (this.clock.mode === 'sprint') this.updateZeal(now, dt, moved, grounded);
+    if (this.clock.capabilities.zealEnabled) this.updateZeal(now, dt, moved, grounded);
 
     // Hop when walking into something. Clears small bumps, not god-sized walls.
     // In Friend Mode, P2 owns Jump except during an active anti-stall Sun Pull override.
@@ -932,6 +939,14 @@ export class Gary {
       ? this.windStrideFactor
       : 1;
     this.drive = dir * speed * windMult;
+  }
+
+  /** Active downward gravity acceleration (world units: gravity.y * gravity.scale), matching Matter.js. */
+  private activeGravityY(): number {
+    const g = this.clock.engine?.gravity ?? this.world.gravity;
+    if (!g) return 0.001;
+    const accel = g.y * g.scale;
+    return Number.isFinite(accel) ? accel : 0.001;
   }
 
   /** Called right before each physics step: accelerates toward target speed while preserving downhill & launch momentum. */
@@ -1018,11 +1033,14 @@ export class Gary {
       if (Math.abs(vx) < 1.1) {
         vx = 0;
         // Cancel slope gravity while boots are deliberately planted (keeps body.friction = 0).
-        const clampedTan = Math.max(-1.2, Math.min(1.2, Math.tan(slope)));
-        Matter.Body.applyForce(this.body, this.body.position, {
-          x: -this.body.mass * 0.001 * clampedTan,
-          y: 0,
-        });
+        const gravityY = this.activeGravityY();
+        if (gravityY > 0) {
+          const clampedTan = Math.max(-1.2, Math.min(1.2, Math.tan(slope)));
+          Matter.Body.applyForce(this.body, this.body.position, {
+            x: -this.body.mass * gravityY * clampedTan,
+            y: 0,
+          });
+        }
       } else {
         vx *= 0.62;
       }
@@ -1092,7 +1110,8 @@ export class Gary {
     }
     if (!grounded && this.body.velocity.x > 1.8 && this.y < lp.y - clearY * 0.75) {
       // Simulate clean ballistic path for up to ~1.05s to see where Gary actually lands.
-      const gPerTick = 0.001 * TICK_MS * TICK_MS;
+      const gravityY = Math.max(0, this.activeGravityY());
+      const gPerTick = gravityY * TICK_MS * TICK_MS;
       let px = this.x;
       let py = this.y;
       let vx = this.body.velocity.x;
@@ -1113,7 +1132,7 @@ export class Gary {
         }
       }
       const landDist = Math.hypot(px - lp.x, py - lp.y);
-      if (clearedOverhead && px > lp.x + 60 && landDist > Math.max(120, h.lureRadius * 0.45)) {
+      if (Number.isFinite(landDist) && clearedOverhead && px > lp.x + 60 && landDist > Math.max(120, h.lureRadius * 0.45)) {
         return 'glance';
       }
     }
@@ -1152,6 +1171,15 @@ export class Gary {
       }
     }
     return best;
+  }
+
+  /** Record that this Gary should ignore `h` until `until` (per-Gary in Double Booking, shared on the hazard otherwise). */
+  ignoreHazard(h: Hazard, until: number): void {
+    if (this.dualRacer) {
+      this.ignoredHazardUntil.set(h.id, Math.max(this.ignoredHazardUntil.get(h.id) ?? 0, until));
+    } else {
+      h.ignoredUntil = Math.max(h.ignoredUntil, until);
+    }
   }
 
   loseInterest(now: number, line: string, ignoreMs: number, cue: SpeechCue = 'aww') {
@@ -1297,9 +1325,10 @@ export class Gary {
   }
 
   /** Re-anchor transient time-based windows after a debug clock jump. */
-  resyncClock(now: number) {
+  resyncClock(now: number, prevNow?: number) {
+    const wasGrounded = prevNow !== undefined ? this.grounded(prevNow) : this.grounded(now);
     this.stateAt = now;
-    this.lastGroundAt = this.grounded(now) ? now : -1e9;
+    this.lastGroundAt = wasGrounded ? now : -1e9;
     this.lastIceAt = -1e9;
     this.lastSolidAt = -1e9;
     this.lastHopAt = -1e9;
@@ -1308,6 +1337,8 @@ export class Gary {
     this.reactedAt = -1e9;
     this.nextChatAt = now + 2500;
     this.nextZealBarkAt = -1e9;
+    this.lastIncomingAlertAt = -1e9;
+    this.ignoredHazardUntil.clear();
     this.ignoreImpactUntil = 0;
     this.respawnGraceUntil = 0;
     this.pausedUntil = 0;
@@ -1339,14 +1370,22 @@ export class Gary {
     this.lastLaunchAt = -1e9;
     Matter.Body.setPosition(this.body, { x, y });
     Matter.Body.setVelocity(this.body, { x: 0, y: 0 });
+    Matter.Body.setAngularVelocity(this.body, 0);
+    this.previousX = x;
+    this.previousY = y;
     this.lastX = x;
     this.stallAnchorX = x;
     this.sprintStallMs = 0;
+    this.stuckMs = 0;
     this.prevVel = { x: 0, y: 0 };
+    this.drive = null;
     this.lastGroundAt = -1e9;
     this.lastIceAt = -1e9;
     this.lastSolidAt = -1e9;
+    this.inWater = false;
     this.onIce = false;
+    this.engaging = false;
+    this.panicking = false;
     this.drown = 0;
     this.inQuicksand = false;
     this.quicksandSink = 0;
@@ -1383,7 +1422,7 @@ export class Gary {
     this.resetZeal();
     this.ignoreImpactUntil = withGrace ? now + GARY.respawnGraceMs : 0;
     this.respawnGraceUntil = withGrace ? now + GARY.respawnGraceMs : 0;
-    this.pausedUntil = this.clock.mode === 'sprint' ? 0 : now + GARY.respawnPauseMs;
+    this.pausedUntil = this.clock.capabilities.instantRespawn ? 0 : now + GARY.respawnPauseMs;
     this.lastGodTouchAt = -1e9;
     this.lastGodTouchKind = '';
     this.lastGodTouchActor = 1;

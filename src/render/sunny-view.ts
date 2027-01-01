@@ -3,21 +3,28 @@ import { SUNNY } from '../sim/config';
 import { Chasm, StormCloud } from '../sim/hazards';
 import type { Sim } from '../sim/sim';
 import type { SunnyRun } from '../sim/sunny';
-import { part } from './materials';
+import {
+  BOX_GEO as cube,
+  CONE_GEO as cone,
+  CYL_GEO as cyl,
+  DODEC_GEO as rockGeo,
+  ICO_GEO as sphere,
+  basicMat,
+  celMat,
+  createBasicMat,
+  makeGroup as group,
+  placeBeam as beam,
+  placeShape as shape,
+} from './mountain-kit';
 
-const cube = new THREE.BoxGeometry();
-const sphere = new THREE.IcosahedronGeometry(0.5, 1);
-const cone = new THREE.ConeGeometry(0.5, 1, 7);
 const shard = new THREE.ConeGeometry(0.5, 1, 3);
-const rockGeo = new THREE.DodecahedronGeometry(0.5, 0);
-const cyl = new THREE.CylinderGeometry(0.5, 0.5, 1, 8);
 
-const sparkMat = new THREE.MeshToonMaterial({ color: 0xfff08a, emissive: 0xffe46b, emissiveIntensity: 0.9 });
-const hotTipMat = new THREE.MeshToonMaterial({ color: 0xff8a2b, emissive: 0xff5a1f, emissiveIntensity: 0.85 });
-const smokeMat = new THREE.MeshBasicMaterial({ color: 0x3b414d, transparent: true, opacity: 0.45, depthWrite: false });
-const boltCoreMat = new THREE.MeshBasicMaterial({ color: 0xfffbe0, transparent: true, opacity: 0.95, depthWrite: false });
-const boltGlowMat = new THREE.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.48, depthWrite: false });
-const waterMat = new THREE.MeshToonMaterial({ color: 0x7ce6ff, emissive: 0x2692ba, emissiveIntensity: 0.35 });
+const sparkMat = celMat(0xfff08a, { emissive: 0xffe46b, emissiveIntensity: 0.9 });
+const hotTipMat = celMat(0xff8a2b, { emissive: 0xff5a1f, emissiveIntensity: 0.85 });
+const smokeMat = basicMat(0x3b414d, 0.45);
+const boltCoreMat = createBasicMat(0xfffbe0, 0.95);
+const boltGlowMat = createBasicMat(0xffd23f, 0.48);
+const waterMat = celMat(0x7ce6ff, { emissive: 0x2692ba, emissiveIntensity: 0.35 });
 
 const wood = 0x9c6538;
 const darkWood = 0x6b4322;
@@ -32,7 +39,7 @@ const grass = 0x5da93e;
 const rockDark = 0x585d66;
 const rockLight = 0x7f858f;
 
-const shadowMat = new THREE.MeshBasicMaterial({ color: 0x1b1d2b, transparent: true, opacity: 0.34, depthWrite: false });
+const shadowMat = basicMat(0x1b1d2b, 0.34);
 const shadowDisc = new THREE.CircleGeometry(0.5, 16);
 
 function contactShadow(parent: THREE.Object3D, rx: number, rz: number, y = 1.2) {
@@ -42,46 +49,6 @@ function contactShadow(parent: THREE.Object3D, rx: number, rz: number, y = 1.2) 
   m.position.y = y;
   parent.add(m);
   return m;
-}
-
-function group(parent: THREE.Object3D, x = 0, y = 0, z = 0) {
-  const node = new THREE.Group();
-  parent.add(node);
-  node.position.set(x, y, z);
-  return node;
-}
-
-function shape(
-  parent: THREE.Object3D,
-  color: number,
-  x: number,
-  y: number,
-  z: number,
-  w: number,
-  h: number,
-  d: number,
-  angle = 0,
-  geo: THREE.BufferGeometry = cube,
-) {
-  const node = part(geo, color, { outline: false, castShadow: false });
-  node.position.set(x, y, z);
-  node.scale.set(w, h, d);
-  node.rotation.z = angle;
-  parent.add(node);
-  return node;
-}
-
-function beam(
-  parent: THREE.Object3D,
-  color: number,
-  x: number,
-  y: number,
-  x2: number,
-  y2: number,
-  z: number,
-  w: number,
-) {
-  return shape(parent, color, (x + x2) / 2, (y + y2) / 2, z, Math.hypot(x2 - x, y2 - y), w, w, Math.atan2(y2 - y, x2 - x));
 }
 
 /**
@@ -339,7 +306,7 @@ export class SunnyView {
     // Trail direction pennant anchored firmly into the shaft with a gold collar clamp.
     shape(poleUpper, honey, 0, poleH * 0.36, 0, 9, 13, 9, 0, cyl);
     shape(poleUpper, cherry, 11, poleH * 0.36, 0, 22, 11, 3.2, -0.04);
-    const poleFinial = new THREE.Mesh(sphere, part(sphere, steel, { outline: false }).material);
+    const poleFinial = new THREE.Mesh(sphere, celMat(steel));
     poleFinial.position.set(0, poleH * 0.52, 0);
     poleFinial.scale.setScalar(13);
     poleUpper.add(poleFinial);
@@ -439,14 +406,14 @@ export class SunnyView {
     // ------------------------------------------------------------------ Pooled 3D Debris (64 shared meshes, zero allocations)
     const debris = Array.from({ length: 64 }, () => shape(root, wood, 0, 0, 0, 1, 1, 1));
     const woodMat = debris[0].material;
-    const darkWoodMat = part(cube, darkWood, { outline: false }).material;
-    const paintYellowMat = part(cube, honey, { outline: false }).material;
-    const paintInkMat = part(cube, ink, { outline: false }).material;
-    const rockDarkMat = part(rockGeo, rockDark, { outline: false }).material;
-    const rockLightMat = part(rockGeo, rockLight, { outline: false }).material;
-    const fruitMat = part(sphere, cherry, { outline: false }).material;
-    const leafGreenMat = part(shard, grass, { outline: false }).material;
-    const leafGoldMat = part(shard, honey, { outline: false }).material;
+    const darkWoodMat = celMat(darkWood);
+    const paintYellowMat = celMat(honey);
+    const paintInkMat = celMat(ink);
+    const rockDarkMat = celMat(rockDark);
+    const rockLightMat = celMat(rockLight);
+    const fruitMat = celMat(cherry);
+    const leafGreenMat = celMat(grass);
+    const leafGoldMat = celMat(honey);
 
     moves.push((s, t) => {
       for (let i = 0; i < debris.length; i++) {

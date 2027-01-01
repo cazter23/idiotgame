@@ -6,6 +6,7 @@ import { SharedAudioContext } from '../src/audio/context';
 import { AudioMixer, footstepSurface, shouldUnlockAudio } from '../src/audio/game-audio';
 import { AudioLoader } from '../src/audio/loader';
 import { MenuAudio } from '../src/audio/menu-audio';
+import { SOUNDTRACK } from '../src/audio/config';
 import { Score, trimLoopBounds } from '../src/audio/score';
 import { stepStyleChain, STYLE_CHAIN_MAX, STYLE_CHAIN_WINDOW_MS } from '../src/audio/sfx';
 import {
@@ -55,6 +56,13 @@ function makeFakeAudioContext() {
   const played: PlayedCue[] = [];
   const decodedTags: string[] = [];
   const gainNodes: Array<{ gain: { value: number; target?: number } }> = [];
+  const oscillators: Array<Record<string, unknown>> = [];
+  const disconnectCounts = new WeakMap<object, number>();
+  const stoppedNodes = new WeakSet<object>();
+
+  function recordDisconnect(node: object) {
+    disconnectCounts.set(node, (disconnectCounts.get(node) ?? 0) + 1);
+  }
 
   function makeParam(initial = 0) {
     const param = {
@@ -79,11 +87,13 @@ function makeFakeAudioContext() {
   }
 
   function makeNode(extra: Record<string, unknown> = {}) {
-    const node = {
+    const node: Record<string, unknown> & { connect(dest: unknown): unknown; disconnect(): void } = {
       connect(dest: unknown) {
         return dest;
       },
-      disconnect() {},
+      disconnect() {
+        recordDisconnect(node);
+      },
       ...extra,
     };
     return node;
@@ -122,7 +132,14 @@ function makeFakeAudioContext() {
       });
     },
     createOscillator() {
-      return makeNode({ type: 'sine', frequency: makeParam(440), start() {}, stop() {}, onended: null });
+      const osc = makeNode({ type: 'sine', frequency: makeParam(440), start() {}, stop() {}, onended: null });
+      osc.stop = () => {
+        stoppedNodes.add(osc);
+        const ended = osc.onended as (() => void) | null;
+        ended?.();
+      };
+      oscillators.push(osc);
+      return osc;
     },
     createBuffer(_channels: number, length: number, sampleRate: number) {
       const data = new Float32Array(length);
@@ -154,6 +171,7 @@ function makeFakeAudioContext() {
           }
         },
         stop() {
+          stoppedNodes.add(source);
           source.onended?.();
         },
       };
@@ -181,6 +199,9 @@ function makeFakeAudioContext() {
     played,
     decodedTags,
     gainNodes,
+    oscillators,
+    disconnectCount: (node: object) => disconnectCounts.get(node) ?? 0,
+    isStopped: (node: object) => stoppedNodes.has(node),
   };
 }
 
@@ -856,4 +877,155 @@ test('AudioMixer routes Field Architect editor mode across enter, playtest, paus
   mixer.setMode('menu');
   await flushMicrotasks(20);
   assert.equal(fake.played.filter((p) => p.tag === 'track:menu').length, 2);
+});
+
+test('MenuAudio.tone() disconnects its oscillator and gain nodes when a toy chime ends', async () => {
+  const fake = makeFakeAudioContext();
+  const shared = new SharedAudioContext(() => fake.context);
+  const loader = new AudioLoader(shared, {
+    scheduleIdle: (fn) => fn(),
+    fetchClip: async () => null,
+    fetchTrack: async () => null,
+  });
+  const menu = new MenuAudio(shared, loader);
+  menu.setVolume(0.8);
+  menu.play('chime');
+  await flushMicrotasks(10);
+
+  assert.equal(fake.oscillators.length, 3, 'chime should synthesize its three bell partials');
+  for (const osc of fake.oscillators) {
+    assert.ok(fake.disconnectCount(osc) > 0, 'tone oscillator should disconnect on ended');
+  }
+  const disconnectedGains = fake.gainNodes.filter((gain) => fake.disconnectCount(gain) > 0);
+  assert.equal(disconnectedGains.length, fake.oscillators.length, 'each tone gain should disconnect on ended');
+});
+
+test('AudioLoader evicts failed soundtrack fetches (null or rejection) so later loadTrack can retry', async () => {
+  const fake = makeFakeAudioContext();
+  const shared = new SharedAudioContext(() => fake.context);
+  shared.ensure();
+  let attempts = 0;
+  const loader = new AudioLoader(shared, {
+    scheduleIdle: (fn) => fn(),
+    fetchClip: async () => null,
+    fetchTrack: async (track) => {
+      attempts++;
+      if (attempts === 1) return null;
+      if (attempts === 2) throw new Error('network offline');
+      return encodeTag(`track:${track}`);
+    },
+  });
+
+  assert.equal(await loader.loadTrack('climb'), null);
+  assert.equal(await loader.loadTrack('climb'), null);
+  const buffer = await loader.loadTrack('climb');
+  assert.ok(buffer, 'third attempt should succeed after failures were evicted');
+  assert.equal(attempts, 3);
+});
+
+test('Score retries a failed soundtrack after cooldown, bounded, without permanent failure caching', async () => {
+  const fake = makeFakeAudioContext();
+  const shared = new SharedAudioContext(() => fake.context);
+  shared.ensure();
+  let attempts = 0;
+  const loader = new AudioLoader(shared, {
+    scheduleIdle: (fn) => fn(),
+    fetchClip: async () => null,
+    fetchTrack: async (track) => {
+      attempts++;
+      return attempts === 2 ? encodeTag(`track:${track}`) : null;
+    },
+  });
+  const score = new Score(fake.context, shared.output ?? fake.context.destination, loader);
+  const clock = fake.context as unknown as { currentTime: number };
+
+  score.setTrack('climb');
+  await flushMicrotasks(10);
+  assert.equal(attempts, 1);
+  const gainsBeforeFallback = fake.gainNodes.length;
+  score.update(false);
+  assert.ok(fake.gainNodes.length > gainsBeforeFallback, 'failed climb track should still drive the fallback synth');
+
+  // Within the cooldown no retry is attempted.
+  score.update(false);
+  assert.equal(attempts, 1);
+
+  clock.currentTime += SOUNDTRACK.trackRetryCooldown + 0.1;
+  score.update(false);
+  await flushMicrotasks(10);
+  assert.equal(attempts, 2, 'failed track should be retried after the cooldown');
+  assert.equal(fake.played.filter((p) => p.tag === 'track:climb').length, 1, 'retried track should start playing');
+
+  // A perpetually failing track is retried only up to the bounded attempt cap.
+  const fake2 = makeFakeAudioContext();
+  const shared2 = new SharedAudioContext(() => fake2.context);
+  shared2.ensure();
+  let failingAttempts = 0;
+  const failingLoader = new AudioLoader(shared2, {
+    scheduleIdle: (fn) => fn(),
+    fetchClip: async () => null,
+    fetchTrack: async () => {
+      failingAttempts++;
+      return null;
+    },
+  });
+  const score2 = new Score(fake2.context, shared2.output ?? fake2.context.destination, failingLoader);
+  const clock2 = fake2.context as unknown as { currentTime: number };
+  score2.setTrack('blunder');
+  await flushMicrotasks(10);
+  for (let i = 0; i < SOUNDTRACK.trackMaxAttempts + 4; i++) {
+    clock2.currentTime += SOUNDTRACK.trackRetryCooldown + 0.1;
+    score2.update(false);
+    await flushMicrotasks(5);
+  }
+  assert.equal(failingAttempts, SOUNDTRACK.trackMaxAttempts);
+});
+
+test('AmbientBeds only runs DSP while gameplay ambient is active and releases it on menus/pause', async () => {
+  const fake = makeFakeAudioContext();
+  const shared = new SharedAudioContext(() => fake.context);
+  shared.ensure();
+  const loader = new AudioLoader(shared, {
+    scheduleIdle: (fn) => fn(),
+    fetchClip: async () => null,
+    fetchTrack: async () => null,
+  });
+  const mixer = new AudioMixer(fake.context, shared.output ?? fake.context.destination, { master: 1, music: 1, sfx: 1, voice: 1 }, loader, 'menu');
+  assert.equal(fake.oscillators.length, 0, 'menu mode should not build ambient oscillator beds');
+
+  mixer.setMode('climb');
+  const climbOscillators = [...fake.oscillators];
+  assert.ok(climbOscillators.length > 0, 'climb mode should activate ambient oscillator beds');
+
+  mixer.setMode('paused');
+  for (const osc of climbOscillators) {
+    assert.ok(fake.isStopped(osc), 'pausing should stop ambient oscillators');
+  }
+  assert.equal(fake.oscillators.length, climbOscillators.length, 'pausing should not spawn replacement oscillators');
+
+  // Re-activating climb mode reuses the cached noise buffer instead of rebuilding 120k samples.
+  let bufferCreations = 0;
+  const origCreateBuffer = fake.context.createBuffer.bind(fake.context);
+  fake.context.createBuffer = (...args: Parameters<AudioContext['createBuffer']>) => {
+    bufferCreations++;
+    return origCreateBuffer(...args);
+  };
+  mixer.setMode('climb');
+  assert.equal(bufferCreations, 0, 're-activating ambient beds should reuse the cached noise buffer');
+});
+
+test('PromotionAudio.cancelAll() fades active gains before stopping and disconnects sources and nodes on ended', async () => {
+  const { PromotionAudio } = await import('../src/audio/promotion');
+  const fake = makeFakeAudioContext();
+  const sfxBus = fake.context.createGain();
+  const musicBus = fake.context.createGain();
+  const promo = new PromotionAudio(fake.context, sfxBus, musicBus);
+  promo.play({ type: 'promotionFlourish' });
+  assert.ok(fake.oscillators.length > 0, 'promotionFlourish should schedule oscillators');
+  const activeOscs = [...fake.oscillators];
+  promo.cancelAll();
+  for (const osc of activeOscs) {
+    assert.ok(fake.isStopped(osc), 'cancelAll should stop scheduled promotion sources');
+    assert.ok(fake.disconnectCount(osc) > 0, 'ended promotion sources should disconnect themselves');
+  }
 });

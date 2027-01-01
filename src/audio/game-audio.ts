@@ -238,25 +238,25 @@ export class AudioMixer {
     if (mode === 'paused') {
       // Mute gameplay buses cleanly while leaving the shared AudioContext running for MenuAudio foley.
       this.master.gain.setTargetAtTime(0, now, MIX.fade);
-      this.beds.silence();
+      this.beds.setActive(false);
       return;
     }
     this.master.gain.setTargetAtTime(this.mix.master, now, MIX.fade);
     if (mode === 'menu' || mode === 'summary' || mode === 'editor') {
       if (mode === 'menu' || mode === 'editor') this.sfx.stop();
-      this.voice.stop(); this.beds.silence();
+      this.voice.stop(); this.beds.setActive(false);
       if (!this.endingPlaying) this.score.setTrack(mode);
     } else {
-      if (!this.endingPlaying) this.score.setTrack(trackForLevel(this.sim?.level ?? this.levelId));
+      if (!this.endingPlaying) { this.beds.setActive(true); this.score.setTrack(trackForLevel(this.sim?.level ?? this.levelId)); }
     }
   }
 
   playEndingCutsceneMusic(spec: FilmMusicSpec | number | null = 0) {
-    this.endingPlaying = true; this.beds.silence(); this.sfx.stop(); this.voice.stop(); this.score.seekFilm(spec);
+    this.endingPlaying = true; this.beds.setActive(false); this.sfx.stop(); this.voice.stop(); this.score.seekFilm(spec);
   }
   stopEndingCutsceneMusic() {
     if (!this.endingPlaying) return;
-    this.endingPlaying = false; this.voice.stop();
+    this.endingPlaying = false; this.voice.stop(); if (this.mode === 'climb') this.beds.setActive(true);
     if (this.mode !== 'paused') this.score.setTrack(this.mode === 'climb' ? trackForLevel(this.sim?.level ?? this.levelId) : this.mode);
   }
 

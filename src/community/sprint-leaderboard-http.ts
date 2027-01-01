@@ -2,7 +2,7 @@
 // Endpoint contract documented in docs/community-api.md.
 
 import { getCommunityIdentity } from './host-bridge';
-import { CommunityError } from './types';
+import { requestCommunityJson, type CommunityHttpMessages } from './http-client';
 import type {
   SprintLeaderboardBoard,
   SprintLeaderboardService,
@@ -10,16 +10,18 @@ import type {
   SprintSubmitResult,
 } from './sprint-leaderboard-types';
 
-const REQUEST_TIMEOUT_MS = 8_000;
 const DEFAULT_LIMIT = 25;
 
-function mapStatusToError(status: number, message: string): CommunityError {
-  if (status === 404) return new CommunityError('not_found', message || 'Sprint leaderboard entry not found.', status);
-  if (status === 401 || status === 403) return new CommunityError('unauthorized', message || 'Not authorized.', status);
-  if (status === 429) return new CommunityError('rate_limited', message || 'Too many requests — slow down a beat.', status);
-  if (status >= 400 && status < 500) return new CommunityError('invalid', message || 'Invalid request.', status);
-  return new CommunityError('server', message || 'Sprint leaderboard server error.', status);
-}
+const MESSAGES: CommunityHttpMessages = {
+  timeout: 'Sprint leaderboard request timed out.',
+  offline: 'Could not reach the Sprint leaderboard.',
+  unexpectedResponse: 'Unexpected response from Sprint leaderboard.',
+  notFound: 'Sprint leaderboard entry not found.',
+  unauthorized: 'Not authorized.',
+  rateLimited: 'Too many requests — slow down a beat.',
+  invalid: 'Invalid request.',
+  server: 'Sprint leaderboard server error.',
+};
 
 export class HttpSprintLeaderboardService implements SprintLeaderboardService {
   readonly mode = 'remote' as const;
@@ -29,58 +31,8 @@ export class HttpSprintLeaderboardService implements SprintLeaderboardService {
     this.baseUrl = baseUrl.replace(/\/+$/, '');
   }
 
-  private async request<T>(path: string, init: RequestInit = {}): Promise<T> {
-    const identity = getCommunityIdentity();
-    const headers: Record<string, string> = {
-      Accept: 'application/json',
-      'X-KGA-Device': identity.deviceId,
-      ...(init.headers as Record<string, string> | undefined),
-    };
-    if (init.body !== undefined && !headers['Content-Type']) {
-      headers['Content-Type'] = 'application/json';
-    }
-    if (identity.token) {
-      headers.Authorization = `Bearer ${identity.token}`;
-    }
-
-    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const timer = controller ? setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS) : null;
-
-    let res: Response;
-    try {
-      res = await fetch(`${this.baseUrl}${path}`, {
-        ...init,
-        headers,
-        signal: controller?.signal,
-      });
-    } catch (err) {
-      if (timer) clearTimeout(timer);
-      const msg = err instanceof Error && err.name === 'AbortError'
-        ? 'Sprint leaderboard request timed out.'
-        : 'Could not reach the Sprint leaderboard.';
-      throw new CommunityError('offline', msg);
-    } finally {
-      if (timer) clearTimeout(timer);
-    }
-
-    if (!res.ok) {
-      let msg = res.statusText || 'Request failed.';
-      try {
-        const body = (await res.json()) as { error?: unknown; message?: unknown };
-        if (typeof body.error === 'string' && body.error) msg = body.error;
-        else if (typeof body.message === 'string' && body.message) msg = body.message;
-      } catch {
-        // Keep statusText fallback when response body is not JSON.
-      }
-      throw mapStatusToError(res.status, msg);
-    }
-
-    if (res.status === 204) return undefined as T;
-    try {
-      return (await res.json()) as T;
-    } catch {
-      throw new CommunityError('server', 'Unexpected response from Sprint leaderboard.', res.status);
-    }
+  private request<T>(path: string, init: RequestInit = {}): Promise<T> {
+    return requestCommunityJson<T>(this.baseUrl, path, init, { messages: MESSAGES });
   }
 
   async getBoard(levelId: string, courseRevision: number, limit = DEFAULT_LIMIT): Promise<SprintLeaderboardBoard> {

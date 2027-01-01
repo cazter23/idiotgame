@@ -33,6 +33,8 @@ export interface PlayFilmOptions<TContext extends CinematicContext = CinematicCo
   /** Called once when playback finishes or is skipped. */
   onDone?: () => void;
   onSkip?: () => void;
+  /** Called once when an in-flight playback is aborted by `cancelAll()`. */
+  onCancel?: () => void;
   hasNextFilm?: boolean;
   /** Optional override when preparation or rendering fails. */
   onError?: (err: unknown) => void;
@@ -61,6 +63,7 @@ export class StoryDirector {
   private preparingAbort: AbortController | null = null;
   private prepVeil: HTMLElement | null = null;
   private activeCeremonyCleanup: (() => void) | null = null;
+  private activeCancel: (() => void) | null = null;
   private listeners = new Set<(state: CinematicFrameState | null) => void>();
 
   constructor(private readonly parent: HTMLElement, private readonly hooks: StoryDirectorHooks) {
@@ -179,6 +182,7 @@ export class StoryDirector {
     this.owner = 'film';
     this.activeKind = opts.kind;
     this.activeFilmId = filmId;
+    this.activeCancel = opts.onCancel ?? null;
     this.hooks.setCutsceneActive(true);
     this.hooks.suspendGameplay();
     this.showPrepVeil();
@@ -232,6 +236,7 @@ export class StoryDirector {
     this.owner = 'film';
     this.activeKind = opts.kind;
     this.activeFilmId = def.id;
+    this.activeCancel = opts.onCancel ?? null;
 
     this.hooks.setCutsceneActive(true);
     this.hooks.suspendGameplay();
@@ -266,6 +271,7 @@ export class StoryDirector {
 
     const markAndComplete = (skipped: boolean) => {
       if (session !== this.activeSession) return;
+      this.activeCancel = null;
       this.releaseOwnership();
       if (!isPreview && !isReplay) {
         this.hooks.onFilmHandled?.(def.id, skipped);
@@ -321,6 +327,8 @@ export class StoryDirector {
   /** Cancel any in-flight preparation, film, or ceremony immediately without firing completion callbacks. */
   cancelAll() {
     this.activeSession++;
+    const cancel = this.activeCancel;
+    this.activeCancel = null;
     const wasPreparing = this.preparingAbort !== null || (this.owner === 'film' && !this.player.isOpen);
     if (this.preparingAbort) {
       this.preparingAbort.abort();
@@ -345,6 +353,13 @@ export class StoryDirector {
     if (this.owner !== 'none') {
       this.releaseOwnership();
       this.notifyState(null);
+    }
+    if (cancel) {
+      try {
+        cancel();
+      } catch (err) {
+        console.error('[StoryDirector] Cancel handler failed:', err);
+      }
     }
   }
 
@@ -396,6 +411,7 @@ export class StoryDirector {
     onError?: (err: unknown) => void,
   ) {
     console.error(`[StoryDirector] Cinematic '${filmId}' (${kind}) failed:`, err);
+    this.activeCancel = null;
     this.hidePrepVeil();
     try {
       this.hooks.player.onStopMusic();

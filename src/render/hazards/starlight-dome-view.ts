@@ -77,7 +77,7 @@ export const STARLIGHT_DOME_VIEW: HazardView<StarlightDome> = {
 
     return {
       object: root,
-      update(_alpha, t) {
+      update(_sim, _dt, t) {
         const pulse = dome.garyInside ? 0.22 + 0.06 * Math.sin(t * 7) : 0.13 + 0.02 * Math.sin(t * 2.5);
         shellMat.opacity = pulse;
         ringOuter.rotation.z = t * 0.22;

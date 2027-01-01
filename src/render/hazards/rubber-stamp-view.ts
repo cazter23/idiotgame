@@ -146,14 +146,14 @@ export const RUBBER_STAMP_VIEW: HazardView<CosmicRubberStamp> = {
 
     return {
       object: root,
-      update(_alpha, t) {
+      update(sim, _dt, t) {
         const hy = toY(stamp.bottomY) + headH * 0.5;
         let shakeX = 0;
         let squash = 1;
         if (stamp.state === 'telegraph') {
           shakeX = Math.sin(t * 48) * 0.06 * stamp.telegraphProgress;
         }
-        const bounceAge = (t * 1000 - stamp.lastBounceAt) / 1000;
+        const bounceAge = (sim.now - stamp.lastBounceAt) / 1000;
         if (bounceAge >= 0 && bounceAge < 0.45) {
           squash = 1 + Math.sin(bounceAge * 26) * Math.exp(-bounceAge * 6) * 0.16;
         }

@@ -424,6 +424,54 @@ test('Debug hotkeys ignore typing in inputs/textareas and keybind capture, and a
   }
 });
 
+test('DebugTools includes snowballed and unsubscribes its CareerStore listener on dispose', async () => {
+  const { DebugTools, DEATH_KINDS } = await import('../src/ui/debug-tools');
+  const { CareerStore } = await import('../src/ui/career-store');
+  assert.ok(DEATH_KINDS.includes('snowballed'));
+  const dom = installFakeDom();
+  try {
+    const career = new CareerStore();
+    let unsubscribed = 0;
+    const subscribe = career.subscribe.bind(career);
+    career.subscribe = (listener) => {
+      const unsubscribe = subscribe(listener);
+      return () => {
+        unsubscribed += 1;
+        unsubscribe();
+      };
+    };
+    const sim = new Sim({ level: makeTestLevel(), seed: SEED });
+    const canvas = new FakeElement('canvas');
+    const renderer = {
+      canvas,
+      worldToScreen: (x: number, y: number) => ({ x, y }),
+      screenToWorld: (x: number, y: number) => ({ x, y }),
+      snapCameraToSim: () => {},
+    };
+    const tools = new DebugTools({
+      container: new FakeElement('div') as unknown as HTMLElement,
+      getSim: () => sim,
+      getRenderer: () => renderer as unknown as import('../src/render/renderer').Renderer,
+      taint: () => {},
+      isKeybindCapturing: () => false,
+      getTimeScale: () => 1,
+      setTimeScale: () => {},
+      isFrozen: () => false,
+      setFrozen: () => {},
+      stepOneTick: () => {},
+      selectLevel: () => {},
+      selectMode: () => {},
+      openTune: () => {},
+      clearRecords: () => {},
+      career,
+    });
+    tools.dispose();
+    assert.equal(unsubscribed, 1);
+  } finally {
+    dom.restore();
+  }
+});
+
 test('debugElectrifyNearestPillar works at 0 Faith with snapped body, and debugSetClock keeps gusts/grounding healthy', () => {
   const sim = new Sim({ level: makeTestLevel(), seed: SEED });
   sim.powers.energy = 0;

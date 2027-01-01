@@ -16,7 +16,7 @@ import {
   applyMidRunEvent,
   citationProgress,
   emptyCareerState,
-  parseCareerState,
+  parseCareerStateWithMeta,
   reconcileCareerFromRecords,
   unlockedSkinIds,
   type BoulderSkinId,
@@ -53,10 +53,9 @@ import {
   type CosmeticIdBySlot,
   type CosmeticSlot,
 } from '../sim/cosmetic-slots';
-import { LEVELS } from '../sim/level';
+import { DAY_SHIFT_CAMPAIGN } from '../sim/campaigns';
 import type { PowerKind, SpotPowerKind } from '../sim/powers';
 import {
-  CAMPAIGN_ORDER,
   HR_RANKS,
   computeCareerRank,
   getNextRankProgress,
@@ -143,7 +142,7 @@ export class CareerStore {
     return computeCareerRank(
       this.current,
       this.sprintRecords,
-      LEVELS.map((level) => level.id),
+      DAY_SHIFT_CAMPAIGN.levelIds,
     );
   }
 
@@ -151,7 +150,7 @@ export class CareerStore {
     return computeCareerRank(
       this.current,
       sprintRecords,
-      LEVELS.map((level) => level.id),
+      DAY_SHIFT_CAMPAIGN.levelIds,
     );
   }
 
@@ -159,7 +158,7 @@ export class CareerStore {
     return getNextRankProgress(
       this.current,
       sprintRecords,
-      LEVELS.map((level) => level.id),
+      DAY_SHIFT_CAMPAIGN.levelIds,
     );
   }
 
@@ -303,7 +302,7 @@ export class CareerStore {
       this.current,
       casualRecords,
       sprintRecords,
-      LEVELS.map((level) => level.id),
+      DAY_SHIFT_CAMPAIGN.levelIds,
     );
     this.commitIfChanged(result.state);
     return result.newlyUnlocked;
@@ -339,7 +338,7 @@ export class CareerStore {
   }
 
   progress(id: CitationId): CitationProgress {
-    return citationProgress(this.current, id, this.sprintRecords);
+    return citationProgress(this.current, id, this.sprintRecords, DAY_SHIFT_CAMPAIGN.levelIds);
   }
 
   equipCosmetic<S extends CosmeticSlot>(slot: S, id: CosmeticIdBySlot[S]): boolean {
@@ -503,7 +502,7 @@ export class CareerStore {
       ownedChronoSkins,
       ownedShrines,
       unseenSkins,
-      campaignClears: [...CAMPAIGN_ORDER],
+      campaignClears: [...DAY_SHIFT_CAMPAIGN.levelIds],
       claimedRanks: allRankNumbers,
       progressionUnlockedAll: true,
       progressionMigrated: true,
@@ -537,37 +536,23 @@ export class CareerStore {
   private load(): CareerState {
     try {
       const raw = localStorage.getItem(CAREER_STORAGE_KEY);
-      const parsed = parseCareerState(raw);
-      // Persist upgraded saves immediately so the one-time migration flag and new defaults stick.
-      if (
-        raw !== null &&
-        (!raw.includes('"v2Migrated":true') ||
-          !raw.includes('"progressionMigrated":true') ||
-          !raw.includes('"mirageRankMigrated":true') ||
-          !raw.includes('"audacityRankMigrated":true') ||
-          !raw.includes('"chronoTrophyMigrated":true') ||
-          !raw.includes('"storyMigrated":true') ||
-          !raw.includes('"legacyOrientationAccess"') ||
-          !raw.includes('"unseenChronoSkins"') ||
-          !raw.includes('"equippedEarthSkin"') ||
-          !raw.includes('"equippedBoulderSkin"') ||
-          !raw.includes('"equippedNimbusSkin"') ||
-          !raw.includes('"equippedTetherSkin"') ||
-          !raw.includes('"equippedChronoSkin"'))
-      ) {
+      const { state, migrated } = parseCareerStateWithMeta(raw);
+      // Persist upgraded saves immediately so the schema marker, one-time migration flags, and new defaults stick.
+      if (migrated) {
         try {
-          localStorage.setItem(CAREER_STORAGE_KEY, JSON.stringify(parsed));
+          localStorage.setItem(CAREER_STORAGE_KEY, JSON.stringify(state));
         } catch {
           // Ignore storage write errors when storage is unavailable.
         }
       }
-      return parsed;
+      return state;
     } catch {
       return emptyCareerState();
     }
   }
 
   private commitIfChanged(next: CareerState) {
+    if (next === this.current) return;
     if (JSON.stringify(next) === JSON.stringify(this.current)) return;
     this.commit(next);
   }

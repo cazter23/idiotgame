@@ -3,7 +3,7 @@ import { CAT, CHASM, GARY, SKILL } from '../config';
 import type { ChasmDef, Pt } from '../level';
 import type { Gary } from '../gary';
 import { CAUSES, LINES } from '../lines';
-import { nextHazardId, type Ctx, type Hazard, type HazardType } from './hazard';
+import { nextHazardId, type Ctx, type Hazard, type HazardType, type ThinDeckSpan } from './hazard';
 
 const PANEL_OPEN_MS = 220;
 const PANEL_RECLOSE_MS = 2200;
@@ -169,6 +169,11 @@ export class Chasm implements Hazard {
 
   coversGround(x: number) {
     return x > this.def.x1 - 20 && x < this.def.x2 + 20;
+  }
+
+  getThinDeck(): ThinDeckSpan | null {
+    if (!this.bridge) return null;
+    return { x1: this.def.x1, x2: this.def.x2, topY: this.def.topY };
   }
 
   reset() {

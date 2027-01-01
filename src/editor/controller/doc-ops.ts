@@ -320,7 +320,11 @@ export class DocOps {
     const ids = explicitIds ?? getSelectedItemIds(this.ctx.selection);
     const items = this.ctx.doc.items.filter((it) => ids.includes(it.id));
     if (items.length === 0) return false;
-    const clones = items.map((it) => ({ ...it }));
+    const clones = items.map((it) =>
+      it.kind === 'triggerPad' && it.targetIds
+        ? ({ ...it, targetIds: [...it.targetIds] } as CustomItem)
+        : ({ ...it } as CustomItem),
+    );
     let minX = Infinity;
     let maxX = -Infinity;
     for (const it of clones) {
@@ -355,6 +359,12 @@ export class DocOps {
     const idSet = new Set(unlockedIds);
     this.ctx.mutate((doc) => {
       doc.items = doc.items.filter((it) => !idSet.has(it.id));
+      for (const item of doc.items) {
+        if (item.kind !== 'triggerPad') continue;
+        const current = getTriggerPadTargets(item);
+        const kept = current.filter((id) => !idSet.has(id));
+        if (kept.length !== current.length) writeTriggerPadTargets(item, kept);
+      }
     }, true);
     this.ctx.selection = makeItemSelection(ids.filter((id) => !idSet.has(id)));
     this.ctx.syncAll();
@@ -408,7 +418,12 @@ export class DocOps {
       return;
     }
     const clip = this.clipboard;
-    const relative = clip.items.map((it) => ({ ...it, x: Math.round(it.x - clip.centerX) }));
+    const relative = clip.items.map((it) => ({
+      ...(it.kind === 'triggerPad' && it.targetIds
+        ? ({ ...it, targetIds: [...it.targetIds] } as CustomItem)
+        : ({ ...it } as CustomItem)),
+      x: Math.round(it.x - clip.centerX),
+    }));
     this.pastePreview = { items: relative, label: `Paste ${relative.length} object${relative.length === 1 ? '' : 's'}` };
     this.activePrefabId = null;
     this.ctx.tool = 'select';

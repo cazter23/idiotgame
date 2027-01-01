@@ -17,7 +17,7 @@ import { formatSprintTime } from './run-records';
 import './level-loading.css';
 
 export interface LevelLoadingLocalMp {
-  readonly kind: 'committee' | 'auditor' | 'friend' | 'double-booking';
+  readonly kind: 'committee' | 'auditor' | 'friend' | 'double-booking' | (string & {});
   readonly modeLabel: string;
   readonly detailLabel: string;
   readonly quoteLabel: string;

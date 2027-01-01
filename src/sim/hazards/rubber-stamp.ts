@@ -31,6 +31,10 @@ const HEAD_HEIGHT = 44;
 export class CosmicRubberStamp implements Hazard {
   readonly kind = 'rubberStamp';
   readonly id = nextHazardId();
+  get triggerId(): string | undefined { return this.def.id; }
+  onTrigger(): void {
+    this.triggerToggle();
+  }
   readonly lureText: string;
   readonly noticeStyle = 'crouch' as const;
   readonly lureRadius = RUBBER_STAMP.lureRadius;

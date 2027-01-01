@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"testing/fstest"
 )
 
 func serve(t *testing.T) *httptest.Server {
@@ -47,14 +48,110 @@ func TestAssetMimeTypesRegistered(t *testing.T) {
 		".css":   "text/css",
 		".mp3":   "audio/mpeg",
 		".wav":   "audio/wav",
+		".ogg":   "audio/ogg",
 		".glb":   "model/gltf-binary",
 		".woff2": "font/woff2",
 		".ttf":   "font/ttf",
+		".jpg":   "image/jpeg",
+		".jpeg":  "image/jpeg",
+		".webp":  "image/webp",
 		".svg":   "image/svg+xml",
 	} {
 		if kind := mime.TypeByExtension(ext); !strings.HasPrefix(kind, want) {
 			t.Errorf("%s served as %q, want prefix %q", ext, kind, want)
 		}
+	}
+}
+
+func TestCacheControlForHashedBundlesOnly(t *testing.T) {
+	cases := map[string]string{
+		"/":                              "no-cache",
+		"/index.html":                    "no-cache",
+		"/assets/index-Ab12Cd34.js":      "public, max-age=3600",
+		"/assets/three-Z9y8X7w6.css":     "public, max-age=3600",
+		"/assets/hero.webp":              "no-cache",
+		"/assets/audio/music-climb.mp3":  "no-cache",
+		"/assets/audio/roar-12345678.mp3": "no-cache",
+		"/assets/models/knight.glb":      "no-cache",
+	}
+	for path, want := range cases {
+		if got := cacheControlFor(path); got != want {
+			t.Errorf("cacheControlFor(%q) = %q, want %q", path, got, want)
+		}
+	}
+}
+
+func TestDefensiveHeadersAndUnhashedAssetCaching(t *testing.T) {
+	handler, err := newGameHandler(fstest.MapFS{
+		"index.html":                  &fstest.MapFile{Data: []byte("<html>Keep Gary Alive</html>")},
+		"assets/index-Ab12Cd34.js":    &fstest.MapFile{Data: []byte("console.log(1)")},
+		"assets/audio/music-climb.mp3": &fstest.MapFile{Data: []byte("mp3")},
+		"assets/models/hero-12345678.glb": &fstest.MapFile{Data: []byte("glb")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(handler)
+	defer srv.Close()
+
+	checkHeaders := func(path string) *http.Response {
+		t.Helper()
+		res, err := http.Get(srv.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.Header.Get("X-Content-Type-Options") != "nosniff" {
+			t.Errorf("%s: X-Content-Type-Options = %q, want nosniff", path, res.Header.Get("X-Content-Type-Options"))
+		}
+		if res.Header.Get("X-Frame-Options") != "DENY" {
+			t.Errorf("%s: X-Frame-Options = %q, want DENY", path, res.Header.Get("X-Frame-Options"))
+		}
+		if res.Header.Get("Referrer-Policy") != "no-referrer" {
+			t.Errorf("%s: Referrer-Policy = %q, want no-referrer", path, res.Header.Get("Referrer-Policy"))
+		}
+		return res
+	}
+
+	if res := checkHeaders("/"); res.Header.Get("Cache-Control") != "no-cache" {
+		t.Errorf("index Cache-Control = %q, want no-cache", res.Header.Get("Cache-Control"))
+	}
+	if res := checkHeaders("/assets/index-Ab12Cd34.js"); res.Header.Get("Cache-Control") != "public, max-age=3600" {
+		t.Errorf("hashed bundle Cache-Control = %q, want public, max-age=3600", res.Header.Get("Cache-Control"))
+	}
+	if res := checkHeaders("/assets/audio/music-climb.mp3"); res.Header.Get("Cache-Control") != "no-cache" {
+		t.Errorf("unhashed public asset Cache-Control = %q, want no-cache", res.Header.Get("Cache-Control"))
+	}
+	if res := checkHeaders("/assets/models/hero-12345678.glb"); res.Header.Get("Cache-Control") != "no-cache" {
+		t.Errorf("nested public asset Cache-Control = %q, want no-cache", res.Header.Get("Cache-Control"))
+	}
+}
+
+func TestListenRejectsInvalidPort(t *testing.T) {
+	for _, port := range []int{-1, -1000, 65536, 99999} {
+		listener, err := listen(port)
+		if err == nil {
+			listener.Close()
+			t.Fatalf("listen(%d) succeeded; want an invalid port error", port)
+		}
+	}
+	for _, port := range []int{0, 1, 65535} {
+		if err := validatePort(port); err != nil {
+			t.Errorf("validatePort(%d) = %v, want nil", port, err)
+		}
+	}
+}
+
+func TestServerSetsTimeouts(t *testing.T) {
+	srv := newGameServer(http.NotFoundHandler())
+	if srv.ReadHeaderTimeout <= 0 {
+		t.Error("ReadHeaderTimeout should be set")
+	}
+	if srv.WriteTimeout <= 0 {
+		t.Error("WriteTimeout should be set")
+	}
+	if srv.IdleTimeout <= 0 {
+		t.Error("IdleTimeout should be set")
 	}
 }
 

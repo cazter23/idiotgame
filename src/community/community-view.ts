@@ -121,6 +121,7 @@ export class CommunityView {
   private loadSeq = 0;
   private searchTimer: number | null = null;
   private drawerReturnFocus: HTMLElement | null = null;
+  private drawerSeq = 0;
 
   constructor(private readonly root: HTMLElement, private readonly hooks: CommunityViewHooks) {
     this.root.replaceChildren();
@@ -817,6 +818,7 @@ export class CommunityView {
   }
 
   private closeDrawer(restoreFocus = false): void {
+    this.drawerSeq++;
     this.drawerHost.hidden = true;
     this.drawerHost.replaceChildren();
     const target = this.drawerReturnFocus;
@@ -827,6 +829,7 @@ export class CommunityView {
   }
 
   private async openDrawer(courseId: string, isOwner: boolean, trigger?: HTMLElement): Promise<void> {
+    const seq = ++this.drawerSeq;
     this.drawerReturnFocus = trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
     this.drawerHost.hidden = false;
     this.drawerHost.replaceChildren(makeEl('div', 'comm-drawer-card', 'Loading course details…'));
@@ -835,6 +838,7 @@ export class CommunityView {
     try {
       detail = await getCommunityService().getCourse(courseId);
     } catch (err) {
+      if (seq !== this.drawerSeq || !this.isOpen || this.drawerHost.hidden) return;
       const card = makeEl('div', 'comm-drawer-card');
       const closeBtn = this.makeCloseDrawerBtn();
       card.append(
@@ -845,6 +849,8 @@ export class CommunityView {
       closeBtn.focus();
       return;
     }
+
+    if (seq !== this.drawerSeq || !this.isOpen || this.drawerHost.hidden) return;
 
     const card = makeEl('div', 'comm-drawer-card');
     card.addEventListener('click', (e) => e.stopPropagation());
@@ -901,6 +907,9 @@ export class CommunityView {
           this.closeDrawer();
           this.flashStatus(`Reported #${detail.shortCode}. Thanks for keeping the board clean.`);
           void this.refresh(true);
+        })
+        .catch((err) => {
+          this.flashStatus(err instanceof Error ? err.message : 'Could not report course.', true);
         });
     });
 

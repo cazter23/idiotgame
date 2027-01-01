@@ -80,21 +80,25 @@ export class Input implements AimPreview {
 
   get coopActive(): boolean {
     const sim = this.getSim();
-    return Boolean(sim.coop || sim.auditorShift || sim.friendMode || sim.doubleBooking);
+    return Boolean(sim.capabilities?.isLocalMp ?? (sim.coop || sim.auditorShift || sim.friendMode || sim.doubleBooking));
+  }
+
+  private isDualGary(sim: Sim): boolean {
+    return Boolean(sim.capabilities?.dualGary ?? sim.doubleBooking);
   }
 
   get p1Color(): number | undefined {
     const sim = this.getSim();
     if (sim.auditorShift) return sim.auditorShift.auditorActor === 1 ? 0xff4d4d : 0xffd447;
     if (sim.friendMode) return sim.friendMode.guardianActor === 1 ? 0xffd447 : undefined;
-    return sim.coop || sim.doubleBooking ? 0xffd447 : undefined;
+    return this.coopActive ? 0xffd447 : undefined;
   }
 
   get p2Color(): number | undefined {
     const sim = this.getSim();
     if (sim.auditorShift) return sim.auditorShift.auditorActor === 2 ? 0xff4d4d : 0xffd447;
     if (sim.friendMode) return sim.friendMode.guardianActor === 2 ? 0xffd447 : undefined;
-    return sim.coop || sim.doubleBooking ? 0x5cc8ff : undefined;
+    return this.coopActive ? 0x5cc8ff : undefined;
   }
 
   constructor(
@@ -222,7 +226,7 @@ export class Input implements AimPreview {
       const sim = this.getSim();
       if (
         !this.paused &&
-        sim.mode === 'sprint' &&
+        (sim.capabilities?.quickRetryAllowed ?? sim.mode === 'sprint') &&
         sim.modifiers.ironGary &&
         !sim.gary.alive &&
         (k === this.keybinds.restart || k === ' ')
@@ -440,8 +444,8 @@ export class Input implements AimPreview {
   }
 
   private handleCoopKeyboardDown(e: KeyboardEvent): boolean {
+    if (!this.coopActive) return false;
     const sim = this.getSim();
-    if (!sim.coop && !sim.auditorShift && !sim.friendMode && !sim.doubleBooking) return false;
     const mapping = resolveCoopInputMapping(this.coopInput);
     const actor = mapping.keyboardCursorActor;
     if (actor === null || (sim.friendMode && actor === sim.friendMode.garyActor)) return false;
@@ -493,8 +497,8 @@ export class Input implements AimPreview {
   }
 
   private handleCoopKeyboardUp(e: KeyboardEvent): boolean {
+    if (!this.coopActive) return false;
     const sim = this.getSim();
-    if (!sim.coop && !sim.auditorShift && !sim.friendMode && !sim.doubleBooking) return false;
     const mapping = resolveCoopInputMapping(this.coopInput);
     const actor = mapping.keyboardCursorActor;
     if (actor === null || (sim.friendMode && actor === sim.friendMode.garyActor)) return false;
@@ -621,12 +625,13 @@ export class Input implements AimPreview {
   private initialCoopCursor(rect: { left: number; top: number; right: number; bottom: number }, actor: PlayerSlot = 2): Point {
     try {
       const sim = this.getSim();
-      const g = sim?.doubleBooking ? sim.garyForSlot(actor) : sim?.gary;
+      const dualGary = Boolean(sim && this.isDualGary(sim));
+      const g = dualGary ? sim.garyForSlot(actor) : sim?.gary;
       if (g && typeof this.renderer.worldToScreen === 'function') {
         let targetX = g.x;
         let targetY = g.y - 36;
-        // For God/Guardian/Auditor (outside Double Booking), bias I-snap halfway toward an active nearby threat.
-        if (!sim.doubleBooking && (!sim.friendMode || actor !== sim.friendMode.garyActor)) {
+        // For God/Guardian/Auditor (outside dual-Gary race), bias I-snap halfway toward an active nearby threat.
+        if (!dualGary && (!sim.friendMode || actor !== sim.friendMode.garyActor)) {
           let threat = g.target && !g.target.removed ? g.target : null;
           if (!threat && sim.hazards) {
             let bestDist = 420;
@@ -816,8 +821,7 @@ export class Input implements AimPreview {
   }
 
   private pointerActor(): PlayerSlot | null {
-    const sim = this.getSim();
-    if (!sim.coop && !sim.auditorShift && !sim.friendMode && !sim.doubleBooking) return 1;
+    if (!this.coopActive) return 1;
     return resolveCoopInputMapping(this.coopInput).pointerActor;
   }
 
@@ -849,7 +853,7 @@ export class Input implements AimPreview {
     if (client) return this.renderer.screenToWorld(client.x, client.y);
     if (this.hasPointer && this.pointerActor() === actor) return this.world();
     const sim = this.getSim();
-    const g = sim.doubleBooking ? sim.garyForSlot(actor) : sim.gary;
+    const g = this.isDualGary(sim) ? sim.garyForSlot(actor) : sim.gary;
     return { x: g.x + 80 * g.facing, y: g.y - 60 };
   }
 }

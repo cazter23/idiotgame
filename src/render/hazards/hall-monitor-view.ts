@@ -165,7 +165,7 @@ export const HALL_MONITOR_VIEW: HazardView<WingedHallMonitor> = {
 
     return {
       object: root,
-      update(_alpha, t) {
+      update(_sim, _dt, t) {
         root.position.set(toX(mon.x), toY(mon.y), 0);
         const targetYaw = mon.facing >= 0 ? 0 : Math.PI;
         root.rotation.y += (targetYaw - root.rotation.y) * 0.24;

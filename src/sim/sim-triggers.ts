@@ -1,18 +1,6 @@
 import { GARY } from './config';
 import type { Gary } from './gary';
-import {
-  BoulderZone,
-  CosmicRubberStamp,
-  CrumbleBridge,
-  HotSpringGeyser,
-  MovingPlatform,
-  NervousSunFlare,
-  PneumaticSoulTube,
-  RotatingSlab,
-  VolcanicBlowhole,
-  type Hazard,
-  type Spawner,
-} from './hazards';
+import type { Hazard, Spawner } from './hazards';
 import type { LevelDef, Pt } from './level';
 import type { Modifiers } from './sim-events';
 import type { Terrain } from './terrain';
@@ -32,6 +20,7 @@ export interface TriggerHost {
   readonly spawners: readonly Spawner[];
   checkpoint: Pt;
   readonly won: boolean;
+  advanceTrailCheckpoint?(g: Gary, x: number, y: number, announce?: boolean): boolean;
   message(text: string, ms?: number): void;
 }
 
@@ -39,19 +28,23 @@ export function stepCustomCheckpoints(host: TriggerHost): void {
   const cps = host.level.checkpoints;
   if (!cps || cps.length === 0) return;
   const garys = host.garys ?? [host.gary];
+  const dual = garys.length > 1;
   for (let i = 0; i < cps.length; i++) {
-    if (host.reachedCheckpoints.has(i)) continue;
+    if (!dual && host.reachedCheckpoints.has(i)) continue;
     const cp = cps[i];
     const cpY = cp.y ?? host.terrain.heightAt(cp.x);
-    const hit = garys.some(
-      (g) => g.alive && g.x >= cp.x && (cp.y === undefined || Math.abs(g.feetY - cpY) <= 72),
-    );
-    if (!hit) continue;
-    host.reachedCheckpoints.add(i);
-    const save = !host.modifiers.ironGary && cp.x > host.checkpoint.x;
-    if (save) {
-      host.checkpoint = { x: cp.x, y: cpY - GARY.radius - 4 };
-      host.message(`Checkpoint: ${cp.label ?? 'Flag'} · Saved`, 2600);
+    for (const g of garys) {
+      if (!g.alive || g.x < cp.x || (cp.y !== undefined && Math.abs(g.feetY - cpY) > 72)) continue;
+      host.reachedCheckpoints.add(i);
+      const saveY = cpY - GARY.radius - 4;
+      if (host.advanceTrailCheckpoint) {
+        if (host.advanceTrailCheckpoint(g, cp.x, saveY, false)) {
+          host.message(`Checkpoint: ${cp.label ?? 'Flag'} · Saved`, 2600);
+        }
+      } else if (!host.modifiers.ironGary && cp.x > host.checkpoint.x) {
+        host.checkpoint = { x: cp.x, y: saveY };
+        host.message(`Checkpoint: ${cp.label ?? 'Flag'} · Saved`, 2600);
+      }
     }
   }
 }
@@ -80,32 +73,15 @@ export function stepQuipTriggers(host: TriggerHost, now: number): void {
   }
 }
 
-/** Fire one trigger pad target (immediate or after queued delay). */
+/** Fire one trigger pad target (immediate or after queued delay) through polymorphic hooks. */
 export function activateTriggerTarget(host: TriggerHost, targetId: string, now: number): void {
   for (const h of host.hazards) {
-    if (h.removed) continue;
-    if (h instanceof MovingPlatform && h.def.id === targetId) {
-      h.triggerToggle();
-    } else if (h instanceof RotatingSlab && h.def.id === targetId) {
-      h.triggerToggle();
-    } else if (h instanceof HotSpringGeyser && h.def.id === targetId) {
-      h.externalCapUntil = now < h.externalCapUntil ? 0 : now + 60_000;
-    } else if (h instanceof VolcanicBlowhole && h.def.id === targetId) {
-      h.externalCapUntil = now < h.externalCapUntil ? 0 : now + 60_000;
-    } else if (h instanceof PneumaticSoulTube && h.def.id === targetId) {
-      h.flipDiverter(now, h.route === 'express' ? 'reject' : 'express');
-    } else if (h instanceof CrumbleBridge && h.def.id === targetId) {
-      h.triggerToggle(now);
-    } else if (h instanceof CosmicRubberStamp && h.def.id === targetId) {
-      h.triggerToggle();
-    } else if (h instanceof NervousSunFlare && h.def.id === targetId) {
-      h.triggerToggle();
-    }
+    if (h.removed || h.triggerId !== targetId) continue;
+    h.onTrigger?.(now);
   }
   for (const spawner of host.spawners) {
-    if (spawner instanceof BoulderZone && spawner.def.id === targetId) {
-      spawner.triggerSpawn(now);
-    }
+    if (spawner.triggerId !== targetId) continue;
+    spawner.onTrigger?.(now);
   }
 }
 

@@ -499,6 +499,7 @@ export class PillarView {
       v.grassMat.dispose();
       v.timerMat.dispose();
       v.boltMat.dispose();
+      v.coopRingMat.dispose();
       this.parent.remove(v.mesh, v.ghost);
     }
     this.pillars.clear();

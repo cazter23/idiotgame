@@ -16,6 +16,7 @@ import { nextHazardId, type Ctx, type Hazard, type HazardType } from './hazard';
 export class RotatingSlab implements Hazard {
   readonly kind = 'rotatingSlab';
   readonly id = nextHazardId();
+  get triggerId(): string | undefined { return this.def.id; }
   readonly lureText = '';
   readonly lureRadius = 0;
   ignoredUntil = 0;
@@ -109,6 +110,10 @@ export class RotatingSlab implements Hazard {
     const c = Math.cos(angle);
     const s = Math.sin(angle);
     return { u: dx * c + dy * s, v: -dx * s + dy * c };
+  }
+
+  onTrigger(): void {
+    this.triggerToggle();
   }
 
   /** Toggle pause state from a linked custom triggerPad. */

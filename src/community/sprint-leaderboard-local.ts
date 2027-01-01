@@ -16,7 +16,7 @@ import type {
   SprintSubmitResult,
 } from './sprint-leaderboard-types';
 
-const STORAGE_KEY = 'kga:sprint:leaderboard:v1';
+export const SPRINT_LEADERBOARD_STORAGE_KEY = 'kga:sprint:leaderboard:v1';
 const DEFAULT_LIMIT = 25;
 const BENCHMARK_ACTOR_PREFIX = 'heaven-hr:';
 
@@ -72,7 +72,7 @@ function readStoredBoards(): StoredBoards {
   const store = getStorage();
   if (!store) return memoryBoards;
   try {
-    const raw = store.getItem(STORAGE_KEY);
+    const raw = store.getItem(SPRINT_LEADERBOARD_STORAGE_KEY);
     if (!raw) return {};
     const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
@@ -90,12 +90,23 @@ function readStoredBoards(): StoredBoards {
 
 let memoryBoards: StoredBoards = {};
 
+export function clearLocalSprintLeaderboard(): void {
+  memoryBoards = {};
+  const store = getStorage();
+  if (!store) return;
+  try {
+    store.removeItem(SPRINT_LEADERBOARD_STORAGE_KEY);
+  } catch {
+    // Ignore storage quota or private-mode failures.
+  }
+}
+
 function writeStoredBoards(boards: StoredBoards): void {
   memoryBoards = boards;
   const store = getStorage();
   if (!store) return;
   try {
-    store.setItem(STORAGE_KEY, JSON.stringify(boards));
+    store.setItem(SPRINT_LEADERBOARD_STORAGE_KEY, JSON.stringify(boards));
   } catch {
     // Ignore storage quota or private-mode failures.
   }

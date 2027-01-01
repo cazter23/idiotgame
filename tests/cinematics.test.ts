@@ -492,6 +492,77 @@ test('StoryDirector coordinates exclusivity, async prep cancellation, handledFil
   }
 });
 
+test('StoryDirector cancelAll aborts an archive replay once and unlocks a closed first-case dialog', async () => {
+  const dom = installFakeDom();
+  try {
+    const { document } = dom;
+    const parent = document.createElement('div');
+    const gameWrap = document.createElement('div');
+    const canvas = document.createElement('canvas');
+    gameWrap.appendChild(canvas);
+    parent.appendChild(gameWrap);
+    document.body.appendChild(parent);
+    const restore = patchFakeDomForPlayer(document, canvas, gameWrap, parent);
+    try {
+      const archiveDialog = document.createElement('dialog');
+      archiveDialog.className = 'first-case';
+      document.body.appendChild(archiveDialog);
+      const hasArchiveDialog = () => document.body.children.some((child) => child.classList.contains('first-case'));
+
+      const director = new StoryDirector(parent as unknown as HTMLElement, {
+        player: {
+          canvas: canvas as unknown as HTMLCanvasElement,
+          onMusic: () => {},
+          onStopMusic: () => {},
+          onCue: () => {},
+        },
+        getFilmMode: () => 'always',
+        getHandledFilms: () => [],
+        setCutsceneActive: () => {},
+        suspendGameplay: () => {},
+        resumeGameplay: () => {},
+      });
+      director.registry.register(makeDummyDef({ id: '001A' }));
+
+      let replaying = true;
+      let cancelled = 0;
+      const started = await director.playById('001A', {
+        kind: 'replay',
+        context: makeContext({ isManualReplay: true }),
+        onCancel: () => {
+          cancelled += 1;
+          replaying = false;
+          archiveDialog.remove();
+        },
+      });
+      assert.equal(started, true);
+      assert.equal(hasArchiveDialog(), true);
+
+      director.cancelAll();
+      assert.equal(cancelled, 1);
+      assert.equal(replaying, false);
+      assert.equal(hasArchiveDialog(), false, 'closed archive dialog must be removed after cancel');
+      director.cancelAll();
+      assert.equal(cancelled, 1, 'cancel handler must run at most once');
+
+      let cancelAfterDone = 0;
+      const startedAgain = await director.playById('001A', {
+        kind: 'replay',
+        context: makeContext({ isManualReplay: true }),
+        onCancel: () => { cancelAfterDone += 1; },
+      });
+      assert.equal(startedAgain, true);
+      director.player.skip();
+      assert.equal(cancelAfterDone, 0, 'normal completion/skip must not invoke onCancel');
+      director.dispose();
+    } finally {
+      restore();
+    }
+  } finally {
+    dom.restore();
+  }
+});
+
 test('CinematicPlayer dispatches FilmMusicSpec beds, track switches, silence windows, and timed seeks', () => {
   withFakeDom(({ document }) => {
     const parent = document.createElement('div');

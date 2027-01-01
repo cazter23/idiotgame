@@ -73,6 +73,10 @@ export class StarlightDome implements Hazard {
     return Math.hypot(px - this.x, py - this.y) <= this.radius;
   }
 
+  applyFieldForce(body: Matter.Body, gravityY: number, engineGravityScale: number, isGary: boolean): void {
+    this.applyBuoyancy(body, gravityY, engineGravityScale, isGary);
+  }
+
   /**
    * Counteract `(1 - gravityScale)` of Matter.js world gravity for a dynamic body inside the dome.
    * Called from Sim.tick() right before Matter.Engine.update() so gravity stays pure and deterministic.

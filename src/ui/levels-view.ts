@@ -420,7 +420,13 @@ export class LevelsView {
     casualIronGary?: boolean;
     clearSwap?: boolean;
   }) {
-    if (opts.levelId !== undefined) this.selectedLevelId = resolveLevelId(opts.levelId);
+    if (opts.levelId !== undefined) {
+      const resolved = resolveLevelId(opts.levelId);
+      const campaignLevels = levelsForCampaign(this.activeCampaignId);
+      this.selectedLevelId = this.levelCards.has(resolved)
+        ? resolved
+        : (campaignLevels[0]?.id ?? DEFAULT_LEVEL_ID);
+    }
     if (opts.mode !== undefined) this.selectedMode = opts.mode;
     if (opts.sprintOfficial !== undefined) this.sprintOfficial = opts.sprintOfficial;
     if (opts.casualIronGary !== undefined) this.casualIronGary = opts.casualIronGary;
@@ -449,8 +455,8 @@ export class LevelsView {
 
   /** Re-clamp selected mountain & mode to current progression unlocks (e.g. after Career reset). */
   clampSelectionToProgression() {
-    if (!this.isLevelUnlocked(this.selectedLevelId)) {
-      const campaignLevels = levelsForCampaign(this.activeCampaignId);
+    const campaignLevels = levelsForCampaign(this.activeCampaignId);
+    if (!this.levelCards.has(this.selectedLevelId) || !this.isLevelUnlocked(this.selectedLevelId)) {
       const unlocked = campaignLevels.filter((entry) => this.isLevelUnlocked(entry.id));
       const fallback = unlocked[unlocked.length - 1]?.id ?? campaignLevels[0]?.id ?? DEFAULT_LEVEL_ID;
       this.selectedLevelId = fallback;
@@ -631,6 +637,7 @@ export class LevelsView {
   }
 
   selectMountain(id: string) {
+    if (!this.levelCards.has(id)) return;
     if (this.isLevelUnlocked(id)) {
       savePreference(LAST_LEVEL_STORAGE_KEY, id);
     }

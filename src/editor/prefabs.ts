@@ -251,14 +251,16 @@ export function instantiatePrefab(
   nextId: IdGenerator,
 ): PrefabPlacement {
   const baseX = Math.round(targetX);
-  const relativeItems = prefab.items.map((it) => ({ ...it, x: it.x + baseX }));
-  const cloned = cloneItemGroup(relativeItems, nextId, {
+  const room = Math.max(0, CUSTOM_LIMITS.maxItems - doc.items.length);
+  // Slice before remapping trigger links so a truncated pad can never point at a dropped item.
+  const relativeItems = prefab.items
+    .slice(0, room)
+    .map((it) => ({ ...it, x: it.x + baseX }));
+  const items = cloneItemGroup(relativeItems, nextId, {
     summitX: doc.summitX,
     keepExternalTargets: false,
   });
-  const room = Math.max(0, CUSTOM_LIMITS.maxItems - doc.items.length);
-  const items = cloned.slice(0, room);
-  return { items, skippedItems: cloned.length - items.length };
+  return { items, skippedItems: prefab.items.length - items.length };
 }
 
 /**

@@ -1,4 +1,3 @@
-import './editor-modals.css';
 import { getCommunityService } from '../community/api';
 import { getCommunityIdentity, resolveShareBaseUrl } from '../community/host-bridge';
 import {

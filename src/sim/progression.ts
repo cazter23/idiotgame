@@ -1,4 +1,4 @@
-import { CAMPAIGNS, DAY_SHIFT_CAMPAIGN, type CampaignDef } from './campaigns';
+import { CAMPAIGNS, DAY_SHIFT_CAMPAIGN, scopeToDayShift, type CampaignDef } from './campaigns';
 import type { SprintMedalTier, SprintRecordsSnapshot } from './citations';
 import { LEVELS, getLevel } from './level';
 import {
@@ -380,10 +380,11 @@ export function computeCareerRank(
   if (state.progressionUnlockedAll) {
     return HR_RANKS[HR_RANKS.length - 1];
   }
+  const dayShiftIds = scopeToDayShift(allLevelIds);
   let current = HR_RANKS[0];
   for (let i = 1; i < HR_RANKS.length; i++) {
     const candidate = HR_RANKS[i];
-    if (!isRankRequirementMet(candidate, state, sprintRecords, allLevelIds)) break;
+    if (!isRankRequirementMet(candidate, state, sprintRecords, dayShiftIds)) break;
     current = candidate;
   }
   return current;
@@ -413,7 +414,8 @@ export function getNextRankProgress(
     };
   }
 
-  const levelIds = allLevelIds.length > 0 ? allLevelIds : CAMPAIGN_ORDER;
+  const scopedIds = scopeToDayShift(allLevelIds);
+  const levelIds = scopedIds.length > 0 ? scopedIds : DAY_SHIFT_CAMPAIGN.levelIds;
   const medalTarget = levelIds.length;
   const medalCount = nextRank.requiredSprintMedal
     ? levelIds.filter((id) => medalAtLeast(sprintRecords[id]?.medal, nextRank.requiredSprintMedal!)).length

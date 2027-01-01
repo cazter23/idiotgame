@@ -2,8 +2,17 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Sim } from '../src/sim/sim';
 import { DEFAULT_LEVEL_ID } from '../src/sim/level';
-import { COURSE_REVISION, formatClimbTime, parseAllRecords, tallyDeaths, updateRecords } from '../src/ui/run-records';
+import {
+  COURSE_REVISION,
+  SPRINT_BESTS_KEY,
+  courseRevision,
+  formatClimbTime,
+  parseAllRecords,
+  tallyDeaths,
+  updateRecords,
+} from '../src/ui/run-records';
 import { BESTS_KEY, RunSummary } from '../src/ui/run-summary';
+import { SPRINT_LEADERBOARD_STORAGE_KEY } from '../src/community/sprint-leaderboard-local';
 
 test('the summary tallies each kind of death with a player-facing label', () => {
   assert.deepEqual(tallyDeaths(['mauled', 'flung', 'drowned', 'mauled', 'spiked', 'flattened', 'smitten', 'splat']), [
@@ -164,5 +173,74 @@ test('challenge climbs pause personal bests but still earn a real promotion verd
     assert.match(root.innerHTML, /Iron Gary · Personal bests paused/);
     assert.match(root.innerHTML, /class="verdict"/);
     assert.doesNotMatch(root.innerHTML, /Practice · Not for Promotion/i);
+  });
+});
+
+test('RunSummary filters legacy climb and sprint records by every level’s own course revision', () => {
+  const data = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => data.get(key) ?? null,
+    setItem: (key: string, value: string) => { data.set(key, value); },
+    removeItem: (key: string) => { data.delete(key); },
+  };
+  withFakeStorage(storage, () => {
+    const tutorialRev = courseRevision('tutorial');
+    const wipeoutRev = courseRevision('mt-wipeout');
+    data.set(BESTS_KEY, JSON.stringify({
+      tutorial: { fastestMs: 1000, fewestDeaths: 0, courseRevision: tutorialRev },
+      'mt-blunder': { fastestMs: 2000, fewestDeaths: 1, courseRevision: tutorialRev - 1 },
+      'mt-wipeout': { fastestMs: 3000, fewestDeaths: 2, courseRevision: wipeoutRev },
+      'mt-sizzle': { fastestMs: 4000, fewestDeaths: 3, courseRevision: wipeoutRev - 1 },
+    }));
+    const sprint = (fastestMs: number, revision: number) => ({
+      fastestMs,
+      medal: 'gold',
+      peakZeal: 0.5,
+      featherLandings: 0,
+      courseRevision: revision,
+    });
+    data.set(SPRINT_BESTS_KEY, JSON.stringify({
+      tutorial: sprint(5000, tutorialRev),
+      'mt-blunder': sprint(6000, tutorialRev - 1),
+      'mt-wipeout': sprint(7000, wipeoutRev),
+      'mt-sizzle': sprint(8000, wipeoutRev - 1),
+    }));
+    const summary = new RunSummary({ innerHTML: '' } as unknown as HTMLElement);
+    assert.deepEqual(Object.keys(summary.getAllBests()).sort(), ['mt-wipeout', 'tutorial']);
+    assert.equal(summary.getBest('mt-blunder'), null);
+    assert.equal(summary.getBest('mt-sizzle'), null);
+    assert.ok(summary.getBest('mt-wipeout'));
+    assert.deepEqual(Object.keys(summary.getAllSprintBests()).sort(), ['mt-wipeout', 'tutorial']);
+    assert.equal(summary.getSprintBest('mt-blunder'), null);
+    assert.equal(summary.getSprintBest('mt-sizzle'), null);
+    assert.ok(summary.getSprintBest('mt-wipeout'));
+
+    // Unversioned pre-revision saves stay visible on baseline levels, but redesigned levels (> COURSE_REVISION) reject them.
+    data.set(BESTS_KEY, JSON.stringify({
+      tutorial: { fastestMs: 1500, fewestDeaths: 0 },
+      'mt-wipeout': { fastestMs: 3500, fewestDeaths: 1 },
+    }));
+    assert.ok(summary.getBest('tutorial'), 'baseline level preserves unversioned legacy save');
+    assert.equal(summary.getBest('mt-wipeout'), null, 'redesigned level rejects unversioned legacy save');
+  });
+});
+
+test('RunSummary.clearBests clears the local Sprint leaderboard key along with records', () => {
+  const data = new Map<string, string>([
+    [BESTS_KEY, '{}'],
+    [SPRINT_BESTS_KEY, '{}'],
+    [SPRINT_LEADERBOARD_STORAGE_KEY, '{"tutorial:2":{"timeMs":12000,"loadout":["gust"],"achievedAt":1}}'],
+  ]);
+  const storage = {
+    getItem: (key: string) => data.get(key) ?? null,
+    setItem: (key: string, value: string) => { data.set(key, value); },
+    removeItem: (key: string) => { data.delete(key); },
+  };
+  withFakeStorage(storage, () => {
+    const summary = new RunSummary({ innerHTML: '' } as unknown as HTMLElement);
+    summary.clearBests();
+    assert.equal(data.has(BESTS_KEY), false);
+    assert.equal(data.has(SPRINT_BESTS_KEY), false);
+    assert.equal(data.has(SPRINT_LEADERBOARD_STORAGE_KEY), false);
   });
 });

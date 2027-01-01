@@ -3,11 +3,14 @@ import { BOULDERS, GARY, POWERS, SYNERGY } from './config';
 import type { Ctx } from './hazards';
 import { RollingBoulder } from './hazards';
 import { CAUSES } from './lines';
+import type { AuditorShiftRuntime } from './auditor-shift';
+import type { DoubleBookingRuntime } from './double-booking';
 import type { MountainDirector } from './mountains';
 import type { Pillar, PowerKind } from './powers';
 import type { Ragdoll } from './ragdoll';
 import type { SimDebugFlags } from './sim-events';
 import type { PerilState } from './synergies';
+import type { WorldRuleInstance } from './world-rules';
 import type { PlayerSlot } from './coop';
 import type { DeathKind, Gary } from './gary';
 
@@ -32,6 +35,11 @@ export interface DebugHost extends Omit<Ctx, 'now' | 'killGary'> {
   tainted: boolean;
   ragdoll: Ragdoll | null;
   readonly directors: readonly MountainDirector[];
+  readonly worldRules?: readonly WorldRuleInstance[];
+  readonly firedQuipAt?: Map<number, number>;
+  readonly pendingTriggerFires?: Array<{ fireAt: number; targetId: string }>;
+  readonly auditor?: AuditorShiftRuntime;
+  readonly doubleBooking?: DoubleBookingRuntime;
   readonly loadout: readonly PowerKind[];
   readonly debug: SimDebugFlags;
   message_: { text: string; until: number };
@@ -128,15 +136,68 @@ export function debugElectrifyNearestPillar(host: DebugHost): boolean {
 /** Safely jump `sim.now` (for testing Sprint medals & sunset lighting) without leaving stale future timestamps. */
 export function debugSetClock(host: DebugHost, state: DebugState, ms: number): void {
   host.tainted = true;
+  const prevNow = host.now;
   const next = Math.max(0, ms);
   host.now = next;
-  host.gary.resyncClock(next);
-  host.powers.resyncClock(next);
+  for (const g of host.garys) g.resyncClock(next, prevNow);
+  host.powers.resyncClock(next, prevNow);
   state.lastPowerAt = -1e9;
   state.synergyLastTailwindZealAt = -1e9;
   state.synergyLastSurfCalloutAt = -1e9;
   state.lastGhostSampleAt = next;
+  if (state.respawnAt !== null) {
+    state.respawnAt = next + Math.max(0, state.respawnAt - prevNow);
+  }
   if (host.gary.alive) state.deadAt = null;
+  if (host.ragdoll) {
+    host.ragdoll.lastThudAt = -1e9;
+    if (host.ragdoll.holdUntil > 0) {
+      host.ragdoll.holdUntil = next + Math.max(0, host.ragdoll.holdUntil - prevNow);
+    }
+  }
+  for (const h of host.hazards) {
+    if (h.ignoredUntil > prevNow) {
+      h.ignoredUntil = next + (h.ignoredUntil - prevNow);
+    } else if (h.ignoredUntil > next) {
+      h.ignoredUntil = 0;
+    }
+  }
+  if (host.worldRules) {
+    for (const rule of host.worldRules) rule.reset?.();
+  }
+  if (host.firedQuipAt) {
+    const quips = host.level.quipTriggers ?? [];
+    for (const [idx, firedAt] of host.firedQuipAt.entries()) {
+      if (quips[idx]?.once === false) {
+        if (firedAt > next) host.firedQuipAt.delete(idx);
+      } else if (firedAt > next) {
+        host.firedQuipAt.set(idx, next);
+      }
+    }
+  }
+  if (host.pendingTriggerFires) {
+    for (const item of host.pendingTriggerFires) {
+      item.fireAt = next + Math.max(0, item.fireAt - prevNow);
+    }
+  }
+  if (host.auditor) {
+    const a = host.auditor;
+    a.spawnGraceUntil = a.spawnGraceUntil > prevNow ? next + (a.spawnGraceUntil - prevNow) : a.spawnGraceUntil > next ? 0 : a.spawnGraceUntil;
+    a.lastCrosswindAt = -1e9;
+    a.form27BCooldownUntil = a.form27BCooldownUntil > prevNow ? next + (a.form27BCooldownUntil - prevNow) : a.form27BCooldownUntil > next ? 0 : a.form27BCooldownUntil;
+    a.form27BJammed = null;
+  }
+  if (host.doubleBooking) {
+    const db = host.doubleBooking;
+    for (const slot of [1, 2] as const) {
+      if (db.trailingSince[slot] !== null) db.trailingSince[slot] = next;
+      if (db.respawnAt[slot] !== null) {
+        db.respawnAt[slot] = next + Math.max(0, db.respawnAt[slot]! - prevNow);
+      }
+      db.powerContacts[slot][1] = -1e9;
+      db.powerContacts[slot][2] = -1e9;
+    }
+  }
   state.peril = { since: null, last: -1e9, helped: false, helper: 'earth', clutch: false };
   state.pendingShrine = null;
   if (host.message_.until > next) host.message_.until = 0;

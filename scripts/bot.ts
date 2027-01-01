@@ -73,7 +73,10 @@ const mode: GameMode = readFlag('mode') === 'sprint' ? 'sprint' : 'casual';
 const loadoutKv = args.find((a) => a.startsWith('LOADOUT='))?.slice('LOADOUT='.length);
 const requisitionTest = args.includes('--requisition') || args.some((a) => /^REQUISITION=(1|true)$/i.test(a));
 const loadoutFlag = readFlag('loadout') ?? loadoutKv;
-const entry = LEVELS.find((l) => l.id === levelId) ?? LEVELS[0];
+const entry = LEVELS.find((l) => l.id === levelId);
+if (!entry) {
+  throw new Error(`Unknown level "${levelId}". Known levels: ${LEVELS.map((l) => l.id).join(', ')}`);
+}
 const loadout: readonly PowerKind[] = loadoutFlag
   ? normalizeLoadout(loadoutFlag.split(',') as PowerKind[])
   : normalizeLoadout(entry.defaultLoadout);
@@ -84,8 +87,17 @@ const hasTether = loadout.includes('tether');
 const hasChrono = loadout.includes('chrono');
 /** How it answers a rolling boulder: a pillar wall (default), a gust back up the hill, or a rock from the sky. */
 const boulderPlan = args.includes('--wind') ? 'wind' : args.includes('--smash') ? 'smash' : 'wall';
-const flagValues = new Set<string>([readFlag('lift') ?? '', readFlag('level') ?? '', readFlag('mode') ?? '', loadoutFlag ?? ''].filter(Boolean));
-const nums = args.filter((a) => !a.includes('=') && !a.startsWith('-') && !flagValues.has(a));
+const VALUE_FLAGS = new Set(['--lift', '--level', '--mode', '--loadout']);
+const nums: string[] = [];
+for (let i = 0; i < args.length; i++) {
+  const arg = args[i];
+  if (VALUE_FLAGS.has(arg)) {
+    i++;
+    continue;
+  }
+  if (arg.startsWith('-') || arg.includes('=')) continue;
+  nums.push(arg);
+}
 const reactionMs = Number(nums[0] ?? 600);
 const runs = Number(nums[1] ?? 10);
 const maxMinutes = Number(nums[2] ?? 8);
@@ -162,6 +174,14 @@ function zoneOf(sim: Sim, x: number) {
     ...(l.sunPendulums ?? []).map((p, i) => ({ label: `pendulum ${i + 1}`, toX: p.pivotX + 160 })),
     ...(l.solarPrisms ?? []).map((p, i) => ({ label: `prism ${i + 1}`, toX: p.x + 180 })),
     ...(l.dustDevils ?? []).map((d, i) => ({ label: `dustDevil ${i + 1}`, toX: d.maxX + 120 })),
+    ...(l.rubberStamps ?? []).map((r, i) => ({ label: `rubberStamp ${i + 1}`, toX: r.x + (r.width ?? 116) + 60 })),
+    ...(l.hallMonitors ?? []).map((h, i) => ({ label: `hallMonitor ${i + 1}`, toX: h.maxX + 120 })),
+    ...(l.starlightDomes ?? []).map((d, i) => ({ label: `starlightDome ${i + 1}`, toX: d.x + (d.radius ?? 150) + 60 })),
+    ...(l.sunFlares ?? []).map((f, i) => ({ label: `sunFlare ${i + 1}`, toX: f.x + (f.halfWidth ?? 32) + 60 })),
+    ...(l.soulTubes ?? []).map((t, i) => ({
+      label: `soulTube ${i + 1}`,
+      toX: Math.max(t.x, t.rejectExit.x, t.expressExit.x) + 80,
+    })),
     ...l.storms.map((s, i) => ({ label: l.storms.length > 1 ? `storm ${i + 1}` : 'storm', toX: s.x + 250 })),
   ].sort((a, b) => a.toX - b.toX);
   return zones.find((z) => x < z.toX)?.label ?? 'summit';

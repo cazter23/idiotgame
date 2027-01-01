@@ -8,6 +8,7 @@ import {
   DEFAULT_GAMEPAD_BINDINGS,
   DEFAULT_KEYBINDS,
   defaultSettings,
+  normalizeKeybind,
   parseSettings,
   SettingsStore,
 } from '../src/ui/settings';
@@ -47,6 +48,18 @@ test('gamepad and haptics settings parse, clamp, swap bindings, and switch to cu
     assert.equal(store.value.gamepadScheme, 'twinstick');
     assert.equal(store.value.gamepadBindings.spot1, DEFAULT_GAMEPAD_BINDINGS.spot1);
   });
+});
+
+test('normalizeKeybind rejects HTML metacharacters and malformed strings while preserving valid keys', () => {
+  for (const bad of ['<', '>', '&', '"', "'", '<img src=x>', 'a b', 'dead', 'ctrl+key', '']) {
+    assert.equal(normalizeKeybind(bad), null, `expected ${JSON.stringify(bad)} to be rejected`);
+  }
+  assert.equal(normalizeKeybind('Q'), 'q');
+  assert.equal(normalizeKeybind(' '), ' ');
+  assert.equal(normalizeKeybind('-'), '-');
+  assert.equal(normalizeKeybind('ArrowUp'), 'arrowup');
+  assert.equal(normalizeKeybind('F5'), 'f5');
+  assert.equal(normalizeKeybind('Backspace'), 'backspace');
 });
 
 test('control diagrams reflect active presets and custom bindings', () => {

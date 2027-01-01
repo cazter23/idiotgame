@@ -92,14 +92,15 @@ export class GamepadController {
   private readonly menuPadPrev = new Map<number, boolean[]>();
 
   private readonly onConnected = (event: GamepadEvent) => {
-    this.connectedCount += 1;
+    const canRead = typeof navigator !== 'undefined' && typeof navigator.getGamepads === 'function';
+    if (canRead) this.refreshConnectedCount();
+    else this.connectedCount += 1;
     if (this.activeIndex === null) this.activeIndex = event.gamepad.index;
   };
 
   private readonly onDisconnected = (event: GamepadEvent) => {
-    this.connectedCount = Math.max(0, this.connectedCount - 1);
-    this.deps.getSim()?.clearFriendInput?.();
-    if (this.activeIndex === event.gamepad.index) {
+    const padIndex = event.gamepad.index;
+    if (this.activeIndex === padIndex) {
       this.activeIndex = null;
       this.prevButtons = [];
       this.cancelActiveGust();
@@ -107,6 +108,13 @@ export class GamepadController {
       this.deps.haptics.setActiveGamepadIndex(null);
       this.setActive(false);
     }
+    this.deps.getSim()?.clearFriendInput?.();
+    this.cancelCoopGusts();
+    this.coopPadStates.delete(padIndex);
+    this.menuPadPrev.delete(padIndex);
+    const canRead = typeof navigator !== 'undefined' && typeof navigator.getGamepads === 'function';
+    if (canRead) this.refreshConnectedCount();
+    else this.connectedCount = Math.max(0, this.connectedCount - 1);
   };
 
   constructor(private readonly deps: GamepadControllerDeps) {
@@ -159,10 +167,18 @@ export class GamepadController {
     this.captureCallback = cb;
   }
 
+  private isLocalMpSim(sim: Partial<Sim>): boolean {
+    return Boolean(sim.capabilities?.isLocalMp ?? (sim.coop || sim.auditorShift || sim.friendMode || sim.doubleBooking));
+  }
+
+  private isDualGarySim(sim: Partial<Sim>): boolean {
+    return Boolean(sim.capabilities?.dualGary ?? sim.doubleBooking);
+  }
+
   /** Called when mouse or keyboard input occurs so HUD prompts switch back seamlessly. */
   notifyKeyboardOrMouse() {
-    const sim = this.deps.getSim() as { coop?: unknown; auditorShift?: unknown; friendMode?: unknown; doubleBooking?: unknown };
-    if (this.coopInput && (sim.coop || sim.auditorShift || sim.friendMode || sim.doubleBooking)) return;
+    const sim = this.deps.getSim();
+    if (this.coopInput && this.isLocalMpSim(sim)) return;
     if (!this.active) return;
     this.cancelActiveGust();
     this.deps.haptics.setActiveGamepadIndex(null);
@@ -204,8 +220,8 @@ export class GamepadController {
 
     if (this.deps.isMenuActive() && this.reportMenuPadPresses()) return;
 
-    const sim = this.deps.getSim() as Sim & { coop?: unknown; auditorShift?: unknown; friendMode?: unknown; doubleBooking?: unknown };
-    if ((sim.coop || sim.auditorShift || sim.friendMode || sim.doubleBooking) && this.coopInput && this.deps.isGameplayActive()) {
+    const sim = this.deps.getSim();
+    if (this.isLocalMpSim(sim) && this.coopInput && this.deps.isGameplayActive()) {
       this.pollCoopGameplay(dt, resolveCoopInputMapping(this.coopInput), sim);
       return;
     }
@@ -559,7 +575,7 @@ export class GamepadController {
 
   private snapCoopCursorToGary(state: CoopPadState, rect: DOMRect, actor: PlayerSlot = 1) {
     const sim = this.deps.getSim();
-    const g = sim.doubleBooking ? sim.garyForSlot(actor) : sim.gary;
+    const g = this.isDualGarySim(sim) ? sim.garyForSlot(actor) : sim.gary;
     const screen = this.deps.renderer.worldToScreen(g.x, g.y - 36);
     state.cursorX = clamp(screen.x, rect.left + 8, rect.right - 8);
     state.cursorY = clamp(screen.y, rect.top + 8, rect.bottom - 8);
@@ -606,19 +622,17 @@ export class GamepadController {
   }
 
   private cancelCoopGusts() {
+    for (const state of this.coopPadStates.values()) {
+      state.stickGustActive = false;
+      state.stickGustMag = 0;
+      state.triggerDragActive = false;
+      state.triggerDragStart = null;
+    }
     if (!this.coopInput) return;
     const mapping = resolveCoopInputMapping(this.coopInput);
     const actors = new Set<PlayerSlot>();
     for (const assignment of mapping.pads) actors.add(assignment.actor);
-    for (const actor of actors) {
-      for (const state of this.coopPadStates.values()) {
-        state.stickGustActive = false;
-        state.stickGustMag = 0;
-        state.triggerDragActive = false;
-        state.triggerDragStart = null;
-      }
-      this.clearActorDrag(actor);
-    }
+    for (const actor of actors) this.clearActorDrag(actor);
   }
 
   private pollGameplay(
@@ -968,7 +982,7 @@ export class GamepadController {
       }
     };
 
-    if (sim.doubleBooking && sim.gary2) {
+    if (this.isDualGarySim(sim) && sim.gary2) {
       const ownSlot: PlayerSlot = actor ?? 1;
       const g1Screen = renderer.worldToScreen(sim.gary.x, sim.gary.y - 34);
       consider('gary:1', g1Screen.x, g1Screen.y, ownSlot === 1 ? 0.72 : 0.95);

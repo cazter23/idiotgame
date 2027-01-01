@@ -5,39 +5,28 @@ import { sizzle } from '../sim/levels/mt-sizzle';
 import type { Sim } from '../sim/sim';
 import type { SizzleDebrisKind, SizzleRun } from '../sim/sizzle';
 import { FRONT_Z, toLen, toX, toY } from './coords';
-import { part, toonRamp } from './materials';
+import { part } from './materials';
+import {
+  BOX_GEO,
+  CONE_GEO,
+  CYL_GEO,
+  DODEC_GEO,
+  PLANE_GEO,
+  basicMat as basic,
+  celMat as toon,
+  createBasicMat as ownBasic,
+} from './mountain-kit';
 
 const POOL = 72;
 
-// Shared module-level geometries (allocated once, zero GPU leaks across restarts or level swaps).
-const BOX_GEO = new THREE.BoxGeometry(1, 1, 1);
-const CYL_GEO = new THREE.CylinderGeometry(0.5, 0.5, 1, 10);
+// Mountain-specific shared geometries (generic unit primitives come from mountain-kit).
 const TAPER_CYL_GEO = new THREE.CylinderGeometry(0.42, 0.56, 1, 8);
 const HEX_CYL_GEO = new THREE.CylinderGeometry(0.52, 0.64, 1, 6);
 const OCT_CYL_GEO = new THREE.CylinderGeometry(0.54, 0.44, 1, 8);
-const CONE_GEO = new THREE.ConeGeometry(0.5, 1, 7);
 const SPHERE_GEO = new THREE.SphereGeometry(0.5, 10, 8);
-const DODEC_GEO = new THREE.DodecahedronGeometry(0.5, 0);
 const RING_GEO = new THREE.TorusGeometry(0.5, 0.11, 8, 20);
 const THIN_RING_GEO = new THREE.TorusGeometry(0.5, 0.065, 6, 16);
 const OPEN_CYL_GEO = new THREE.CylinderGeometry(1, 1.12, 1, 16, 1, true);
-const PLANE_GEO = new THREE.PlaneGeometry(1, 1);
-
-const toon = (color: number, opts?: { emissive?: number; emissiveIntensity?: number }) =>
-  new THREE.MeshToonMaterial({
-    color,
-    gradientMap: toonRamp,
-    emissive: opts?.emissive ?? 0x000000,
-    emissiveIntensity: opts?.emissiveIntensity ?? 0,
-  });
-
-const basic = (color: number, opacity = 1) =>
-  new THREE.MeshBasicMaterial({
-    color,
-    transparent: opacity < 1,
-    opacity,
-    depthWrite: opacity >= 1,
-  });
 
 // Volcanic Spa Signal Palette:
 // - Warm toasted bamboo, rattan & hammered brass = interactive spa contraptions
@@ -582,7 +571,7 @@ export class SizzleView {
         group.add(bollard, cap);
       }
 
-      const glowMat = basic(0xff6b24, 0.08);
+      const glowMat = ownBasic(0xff6b24, 0.08);
       this.ownedMats.push(glowMat);
       const glowStrip = new THREE.Mesh(HEX_CYL_GEO, glowMat);
       glowStrip.scale.set(wU * 0.88, 0.16, 1.32);
@@ -818,7 +807,7 @@ export class SizzleView {
         groove.rotation.z = ang;
         this.root.add(groove);
         // Glowing inner magma/turquoise fissure vein bar
-        const mat = basic(0xff6a22, 0.96);
+        const mat = ownBasic(0xff6a22, 0.96);
         this.ownedMats.push(mat);
         const vein = new THREE.Mesh(BOX_GEO, mat);
         vein.scale.set(len * 0.98, 0.14, 0.12);
@@ -883,7 +872,7 @@ export class SizzleView {
       const needleHub = new THREE.Mesh(SPHERE_GEO, IRON_MAT);
       needleHub.scale.set(0.18, 0.18, 0.18);
       gaugePivot.add(needleBlade, needleHub);
-      const gaugeLedMat = basic(0xff5a22);
+      const gaugeLedMat = ownBasic(0xff5a22);
       this.ownedMats.push(gaugeLedMat);
       const gaugeLed = new THREE.Mesh(SPHERE_GEO, gaugeLedMat);
       gaugeLed.scale.set(0.26, 0.26, 0.26);
@@ -942,7 +931,7 @@ export class SizzleView {
     hoopBot.rotation.x = Math.PI / 2;
     hoopBot.scale.set(wCork * 0.86, 1.64, 1.35);
     hoopBot.position.y = -0.32;
-    const crackMat = basic(0xff7224, 0.35);
+    const crackMat = ownBasic(0xff7224, 0.35);
     this.ownedMats.push(crackMat);
     const corkCrack = new THREE.Mesh(OCT_CYL_GEO, crackMat);
     corkCrack.scale.set(wCork * 0.92, 0.28, 1.88);

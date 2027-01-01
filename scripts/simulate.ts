@@ -10,6 +10,20 @@ const nums = args.filter((a) => !a.startsWith('--'));
 const seconds = Number(nums[0] ?? 30);
 const startX = nums[1] ? Number(nums[1]) : undefined;
 const seed = nums[2] ? Number(nums[2]) : undefined;
+function failUsage(message: string): never {
+  console.error(message);
+  console.error('Usage: npm run sim -- [seconds] [startX] [seed] [--level=<id>]');
+  process.exit(1);
+}
+if (!Number.isFinite(seconds) || seconds <= 0) {
+  failUsage(`Invalid seconds: ${nums[0] ?? '(missing)'}`);
+}
+if (startX !== undefined && !Number.isFinite(startX)) {
+  failUsage(`Invalid startX: ${nums[1]}`);
+}
+if (seed !== undefined && !Number.isFinite(seed)) {
+  failUsage(`Invalid seed: ${nums[2]}`);
+}
 const sim = new Sim({ levelId, startX, seed });
 let lastState = '';
 // Ragdoll sanity: how far the body went, how hard it bounced, whether the joints held.

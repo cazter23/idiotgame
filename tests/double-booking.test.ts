@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { registerHooks } from 'node:module';
 import Matter from 'matter-js';
-import { DOUBLE_BOOKING, ENERGY, GARY, POWERS, TICK_MS } from '../src/sim/config';
+import { DOUBLE_BOOKING, ENERGY, GARY, POWERS, SKILL, TICK_MS } from '../src/sim/config';
+import { registerMountainDirector } from '../src/sim/mountains';
+import { GrowingSnowball } from '../src/sim/hazards/snowball';
 import {
   evaluateDoubleBookingWinner,
   findSafeWarpX,
@@ -1121,4 +1123,246 @@ test('review-diff round 2 regressions: per-Gary wreck(), Blunder lookout/bridge,
   } finally {
     dom.restore();
   }
+});
+
+test('Wave 1: Double Booking Tier 3 Faith discount applies per actor across all spot powers', () => {
+  const discount = 1 - SKILL.devotionTier3Discount;
+  const casts: Array<{ kind: 'earth' | 'nimbus' | 'tether' | 'chrono'; cost: number; loadout: readonly PowerKind[] }> = [
+    { kind: 'earth', cost: POWERS.earth.cost, loadout: ['gust', 'earth', 'boulder'] },
+    { kind: 'nimbus', cost: POWERS.nimbus.cost, loadout: ['gust', 'nimbus', 'boulder'] },
+    { kind: 'tether', cost: POWERS.tether.cost, loadout: ['gust', 'tether', 'boulder'] },
+    { kind: 'chrono', cost: POWERS.chrono.cost, loadout: ['gust', 'chrono', 'boulder'] },
+  ];
+  for (const { kind, cost, loadout } of casts) {
+    const sim = makeDbSim({}, {}, loadout);
+    sim.doubleBooking!.devotionStreaks[1] = 0;
+    sim.doubleBooking!.devotionStreaks[2] = 3;
+    sim.powers.costScaleByActor[1] = 1;
+    sim.powers.costScaleByActor[2] = discount;
+    sim.powers.setEnergyFor(1, ENERGY.max);
+    sim.powers.setEnergyFor(2, ENERGY.max);
+    const y = sim.terrain.heightAt(500) - 90;
+    sim.powers.cast(kind, { kind: 'spot', x: 500, y }, 1);
+    sim.powers.cast(kind, { kind: 'spot', x: 620, y }, 2);
+    const spent1 = ENERGY.max - sim.powers.energyFor(1);
+    const spent2 = ENERGY.max - sim.powers.energyFor(2);
+    assert.equal(spent1, Math.round(cost), `${kind}: P1 without Divine Flow should pay full cost`);
+    assert.equal(spent2, Math.round(cost * discount), `${kind}: P2 with Divine Flow should pay Tier 3 discounted cost`);
+  }
+});
+
+test('Wave 1: Double Booking director rides suppress Gary 2 applyDrive without blocking Gary 1', () => {
+  // 1) Mt. Blunder
+  const blSim = new Sim({ levelId: 'mt-blunder', seed: 51, doubleBooking: { shiftLength: 'full' } });
+  const blunderDir = blSim.blunder!;
+  assert.equal(blunderDir.isRiding(blSim.gary), false);
+  assert.equal(blunderDir.isRiding(blSim.gary2!), false);
+  blunderDir.riderFor(2).ride = 'barrel';
+  assert.equal(blunderDir.isRiding(blSim.gary), false);
+  assert.equal(blunderDir.isRiding(blSim.gary2!), true);
+
+  let g1DriveCalls = 0;
+  let g2DriveCalls = 0;
+  const orig1 = blSim.gary.applyDrive.bind(blSim.gary);
+  const orig2 = blSim.gary2!.applyDrive.bind(blSim.gary2!);
+  blSim.gary.applyDrive = (now: number) => { g1DriveCalls++; orig1(now); };
+  blSim.gary2!.applyDrive = (now: number) => { g2DriveCalls++; orig2(now); };
+  blSim.tick();
+  assert.equal(g1DriveCalls, 1, 'Gary 1 off-ride must still call applyDrive');
+  assert.equal(g2DriveCalls, 0, 'Gary 2 riding barrel must not call applyDrive');
+
+  // 2) Mt. Wipeout
+  const wSim = new Sim({ levelId: 'mt-wipeout', seed: 52, doubleBooking: { shiftLength: 'full' } });
+  const winterDir = wSim.winter!;
+  winterDir.riderFor(2).ride = 'sled';
+  assert.equal(winterDir.isRiding(wSim.gary), false);
+  assert.equal(winterDir.isRiding(wSim.gary2!), true);
+  let wg1 = 0;
+  let wg2 = 0;
+  const worig1 = wSim.gary.applyDrive.bind(wSim.gary);
+  const worig2 = wSim.gary2!.applyDrive.bind(wSim.gary2!);
+  wSim.gary.applyDrive = (now: number) => { wg1++; worig1(now); };
+  wSim.gary2!.applyDrive = (now: number) => { wg2++; worig2(now); };
+  wSim.tick();
+  assert.equal(wg1, 1, 'Gary 1 off-sled must still call applyDrive');
+  assert.equal(wg2, 0, 'Gary 2 riding sled must not call applyDrive');
+});
+
+test('Wave 1: Double Booking avalanche tracks per-Gary burial and resets cleanly', () => {
+  const sim = makeDbSim({}, {
+    resort: false,
+    avalanches: [{ triggerX: 200, ridgeX: 100, runoutX: 2200, speed: 4 }],
+  });
+  // Enable resort burial path on a flat test level without spawning full WinterRun.
+  (sim.level as { resort?: boolean }).resort = true;
+  const av = sim.hazardsOf(Avalanche)[0];
+  assert.ok(av);
+  // Clear spawn grace so burial ticks immediately.
+  ticks(sim, Math.ceil((GARY.respawnGraceMs + 100) / TICK_MS));
+
+  // Force flowing wave right over Gary 2 while Gary 1 stands safely far ahead.
+  av.state = 'flowing';
+  av.frontX = 500;
+  av.frontSpeed = 3.5;
+  (av as unknown as { spawnMasses(): void }).spawnMasses();
+  Matter.Body.setPosition(sim.gary.body, { x: 1100, y: sim.terrain.heightAt(1100) - GARY.radius });
+  Matter.Body.setPosition(sim.gary2!.body, { x: 460, y: sim.terrain.heightAt(460) - GARY.radius });
+
+  av.update(sim.now);
+  assert.equal(av.burialFor(sim.gary), 0, 'Gary 1 ahead of wave must have 0 burial');
+  assert.ok(av.burialFor(sim.gary2!) > 0, 'Gary 2 engulfed by resort avalanche must accumulate burial');
+  assert.equal(av.burial, av.burialFor(sim.gary2!), 'aggregate burial reflects active Gary 2 burial');
+
+  // Continue updating until Gary 2 is buried and killed while Gary 1 survives.
+  for (let i = 0; i < 120 && sim.gary2!.alive; i++) {
+    sim.now += TICK_MS;
+    Matter.Body.setPosition(sim.gary2!.body, { x: av.frontX - 35, y: sim.terrain.heightAt(av.frontX - 35) - GARY.radius });
+    av.update(sim.now);
+  }
+  assert.equal(sim.gary2!.alive, false, 'Gary 2 should eventually die to avalanche burial');
+  assert.equal(sim.gary.alive, true, 'Gary 1 must stay alive');
+  assert.equal(av.burialFor(sim.gary2!), 0, 'burial clears once Gary 2 dies');
+
+  av.reset();
+  assert.equal(av.burial, 0, 'reset clears all per-Gary burial state');
+});
+
+test('Wave 1: Double Booking grave spans via directors, Tether per-Gary ignore, custom checkpoints, dual killerAt, bestAlt & snowball target clear', () => {
+  // 1) Grave spans collected from sim.directors (extraGravePitSpans)
+  const unregister = registerMountainDirector({
+    key: 'test-db-grave-span',
+    fromLevel: (_sim, level) => (level.id === 'db-grave-span-level' ? {
+      tick() {},
+      gust() {},
+      reset() {},
+      extraGravePitSpans: () => [{ x1: 500, x2: 700 }],
+    } : undefined),
+  });
+  try {
+    const graveSim = makeDbSim({}, { id: 'db-grave-span-level' });
+    ticks(graveSim, 5);
+    Matter.Body.setPosition(graveSim.gary2!.body, { x: 600, y: graveSim.terrain.heightAt(600) - GARY.radius });
+    graveSim.killGary('Director pit death', 'splat', graveSim.gary2!);
+    ticks(graveSim, Math.ceil((GARY.respawnMs + 200) / TICK_MS));
+    assert.ok(graveSim.graves.length >= 1, 'should place a grave on P2 respawn');
+    const gX = graveSim.graves[graveSim.graves.length - 1].x;
+    assert.ok(gX <= 500 - 16 || gX >= 700 + 16, `grave (${gX}) must avoid director extraGravePitSpans [500, 700]`);
+  } finally {
+    unregister();
+  }
+
+  // 2) Tether latch records per-Gary ignore in Double Booking (P1 doesn't re-lock, P2 still can)
+  const tetherSim = makeDbSim({}, {
+    bears: [{ minX: 520, maxX: 560, y: 1778, facing: -1 }],
+  }, ['gust', 'tether', 'earth']);
+  tetherSim.gary.clearRespawnPause();
+  tetherSim.gary2!.clearRespawnPause();
+  const bear = tetherSim.hazardsOf(Bear)[0];
+  Matter.Body.setPosition(tetherSim.gary.body, { x: 420, y: tetherSim.terrain.heightAt(420) - GARY.radius });
+  Matter.Body.setPosition(tetherSim.gary2!.body, { x: 410, y: tetherSim.terrain.heightAt(410) - GARY.radius });
+  tetherSim.gary.target = bear;
+  tetherSim.gary.setState('notice', tetherSim.now);
+  tetherSim.powers.cast('tether', { kind: 'spot', x: 420, y: tetherSim.gary.y - 60 }, 1);
+  // Step past windup so tether latches Gary 1.
+  ticks(tetherSim, Math.ceil((POWERS.tether.windupMs + 80) / TICK_MS));
+  assert.equal(tetherSim.gary.target, null, 'tether latch should drop Gary 1 target');
+  assert.equal(bear.ignoredUntil, 0, 'Double Booking tether must not globally ignore the bear for Gary 2');
+  // Place Gary 1 right beside the bear again within scrambleIgnoreMs: Gary 1 must still ignore it, Gary 2 can notice it.
+  const bearX = bear.lurePoint().x;
+  Matter.Body.setPosition(tetherSim.gary.body, { x: bearX - 90, y: tetherSim.terrain.heightAt(bearX - 90) - GARY.radius });
+  Matter.Body.setVelocity(tetherSim.gary.body, { x: 0, y: 0 });
+  Matter.Body.setPosition(tetherSim.gary2!.body, { x: bearX - 90, y: tetherSim.terrain.heightAt(bearX - 90) - GARY.radius });
+  Matter.Body.setVelocity(tetherSim.gary2!.body, { x: 0, y: 0 });
+  tetherSim.gary.lastGroundAt = tetherSim.now;
+  tetherSim.gary2!.lastGroundAt = tetherSim.now;
+  tetherSim.gary.setState('wander', tetherSim.now);
+  tetherSim.gary2!.setState('wander', tetherSim.now);
+  tetherSim.gary.update(tetherSim.now, tetherSim.hazards);
+  tetherSim.gary2!.update(tetherSim.now, tetherSim.hazards);
+  assert.equal(tetherSim.gary.target, null, 'Gary 1 must keep per-Gary ignore on bear after tether latch');
+  assert.equal(tetherSim.gary2!.target?.id ?? null, bear.id, 'Gary 2 must still be able to lock onto the bear');
+
+  // 3) Custom checkpoints route through advanceTrailCheckpoint for each racer independently (including elevated cp.y)
+  const cpSim = makeDbSim({}, {
+    checkpoints: [{ x: 650, y: 1680, label: 'Sky Flag' }],
+  });
+  ticks(cpSim, 5);
+  Matter.Body.setPosition(cpSim.gary.body, { x: 300, y: cpSim.terrain.heightAt(300) - GARY.radius });
+  Matter.Body.setPosition(cpSim.gary2!.body, { x: 660, y: 1680 - GARY.radius });
+  ticks(cpSim, 1);
+  assert.equal(cpSim.doubleBooking!.checkpoints[2].x, 650, 'Gary 2 should advance own custom checkpoint');
+  assert.equal(cpSim.doubleBooking!.checkpoints[2].y, 1680 - GARY.radius - 4, 'elevated custom checkpoint preserves y');
+  assert.ok(cpSim.doubleBooking!.checkpoints[1].x < 650, 'Gary 1 checkpoint must remain behind');
+  Matter.Body.setPosition(cpSim.gary.body, { x: 660, y: 1680 - GARY.radius });
+  ticks(cpSim, 1);
+  assert.equal(cpSim.doubleBooking!.checkpoints[1].x, 650, 'Gary 1 later reaching same custom checkpoint advances P1 checkpoint');
+
+  // 4) Same-tick dual deaths preserve independent killerAt launch vectors, and bestAlt advances when P1 is dead
+  const dualSim = makeDbSim({}, {
+    surface: [
+      { x: -200, y: 1200 },
+      { x: -200, y: 1800 },
+      { x: 2600, y: 1300 },
+      { x: 3000, y: 1300 },
+      { x: 3000, y: 900 },
+    ],
+    bears: [
+      { minX: 480, maxX: 500, y: 1740, facing: -1 }, // to the RIGHT of Gary 1
+      { minX: 700, maxX: 720, y: 1700, facing: 1 },  // to the LEFT of Gary 2
+    ],
+  });
+  const [bearRightOfG1, bearLeftOfG2] = dualSim.hazardsOf(Bear);
+  Matter.Body.setPosition(dualSim.gary.body, { x: 400, y: dualSim.terrain.heightAt(400) - GARY.radius });
+  Matter.Body.setPosition(dualSim.gary2!.body, { x: 800, y: dualSim.terrain.heightAt(800) - GARY.radius });
+  dualSim.gary.target = bearRightOfG1;
+  dualSim.gary2!.target = bearLeftOfG2;
+  dualSim.killGary('Mauled P1', 'mauled', dualSim.gary);
+  dualSim.killGary('Mauled P2', 'mauled', dualSim.gary2!);
+  ticks(dualSim, 1);
+  assert.ok(dualSim.ragdoll && dualSim.ragdoll2, 'both ragdolls must spawn on same-tick dual death');
+  assert.ok(
+    dualSim.ragdoll.parts.torso.velocity.x < 0,
+    `P1 ragdoll should launch left away from bearRightOfG1, got vx=${dualSim.ragdoll.parts.torso.velocity.x}`,
+  );
+  assert.ok(
+    dualSim.ragdoll2.parts.torso.velocity.x > 0,
+    `P2 ragdoll should launch right away from bearLeftOfG2, got vx=${dualSim.ragdoll2.parts.torso.velocity.x}`,
+  );
+
+  // bestAlt tracks leadingAliveGary() even when P1 is dead
+  const altSim = makeDbSim({}, {
+    surface: [
+      { x: -200, y: 1200 },
+      { x: -200, y: 1800 },
+      { x: 2600, y: 1200 },
+      { x: 3000, y: 1200 },
+      { x: 3000, y: 800 },
+    ],
+  });
+  altSim.killGary('P1 down', 'splat', altSim.gary);
+  const altBefore = altSim.bestAlt;
+  Matter.Body.setPosition(altSim.gary2!.body, { x: 1800, y: altSim.terrain.heightAt(1800) - GARY.radius });
+  ticks(altSim, 2);
+  assert.ok(altSim.bestAlt > altBefore + 10, `bestAlt should advance via alive Gary 2 (${altBefore} -> ${altSim.bestAlt})`);
+
+  // 5) GrowingSnowball.gusted and .smash clear target across all garys
+  const sbSim = makeDbSim();
+  const sb1 = new GrowingSnowball(sbSim, 500, 1760, 24);
+  sbSim.addHazard(sb1);
+  sbSim.gary.target = sb1;
+  sbSim.gary.setState('notice', sbSim.now);
+  sbSim.gary2!.target = sb1;
+  sbSim.gary2!.setState('obsess', sbSim.now);
+  sb1.gusted(sbSim.now, 3.0);
+  assert.equal(sbSim.gary.target, null);
+  assert.equal(sbSim.gary2!.target, null);
+  assert.equal(sbSim.gary2!.state, 'wander');
+
+  const sb2 = new GrowingSnowball(sbSim, 540, 1760, 24);
+  sbSim.addHazard(sb2);
+  sbSim.gary.target = sb2;
+  sbSim.gary2!.target = sb2;
+  sb2.smash();
+  assert.equal(sbSim.gary.target, null);
+  assert.equal(sbSim.gary2!.target, null);
 });

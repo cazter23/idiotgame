@@ -375,7 +375,9 @@ export class WardrobeView {
     this.equipButton.type = 'button';
     this.equipButton.addEventListener('click', () => this.onPrimaryCta());
 
-    career.subscribe(() => this.render());
+    career.subscribe(() => {
+      if (this.open) this.render();
+    });
     this.render();
   }
 

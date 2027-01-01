@@ -29,6 +29,10 @@ export type SunFlarePhase = 'dormant' | 'telegraph' | 'active';
 export class NervousSunFlare implements Hazard {
   readonly kind = 'sunFlare';
   readonly id = nextHazardId();
+  get triggerId(): string | undefined { return this.def.id; }
+  onTrigger(): void {
+    this.triggerToggle();
+  }
   readonly lureText: string;
   readonly noticeStyle = 'skyward' as const;
   readonly lureRadius = SUN_FLARE.lureRadius;

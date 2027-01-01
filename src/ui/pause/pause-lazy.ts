@@ -12,7 +12,7 @@ import { isIronGaryOnly } from '../../sim/modifiers';
 import type { GameMode } from '../../sim/level';
 import type { PowerKind } from '../../sim/powers';
 import type { CoopLaunchSetup } from '../coop-input';
-import type { LevelLoadingLocalMp } from '../level-loading';
+import { buildLocalMpLoading } from '../mode-ui-policy';
 import type { Modifiers } from '../../sim/sim';
 import { isStoryCaseId } from '../../sim/story-state';
 import type { LockerFocusTarget } from '../campaign-cta';
@@ -53,67 +53,6 @@ export interface PauseLazyHost {
 }
 
 const touch = () => matchMedia('(pointer: coarse)').matches;
-
-function buildLocalMpLoading(coopSetup: CoopLaunchSetup): LevelLoadingLocalMp {
-  if (coopSetup.auditorShift) {
-    const quick = coopSetup.auditorShift.shiftLength === 'quick';
-    return {
-      kind: 'auditor',
-      modeLabel: "The Auditor's Shift",
-      detailLabel: quick ? 'Quick Shift · 2 Rounds' : 'Full Mountain · 2 Rounds',
-      quoteLabel: 'AUDIT DIVISION:',
-      quoteText: 'form 27b is stamped and the cardboard hug signs are freshly taped.',
-      loadLines: [
-        'Printing Form 27B…',
-        'Taping cardboard hug signs…',
-        'Calibrating Audit Budget…',
-      ],
-    };
-  }
-  if (coopSetup.friendMode) {
-    const quick = coopSetup.friendMode.shiftLength === 'quick';
-    return {
-      kind: 'friend',
-      modeLabel: 'Keep Your Friend Alive',
-      detailLabel: quick ? 'Quick Shift · 2 Rounds' : 'Full Mountain · 2 Rounds',
-      quoteLabel: 'PLAYABLE GARY:',
-      quoteText: 'i promise i will run straight at the first bear i see.',
-      loadLines: [
-        'Lacing sabotage boots…',
-        'Warming up hug lunge…',
-        'Checking Guardian reflexes…',
-      ],
-    };
-  }
-  if (coopSetup.doubleBooking) {
-    const quick = coopSetup.doubleBooking.shiftLength === 'quick';
-    return {
-      kind: 'double-booking',
-      modeLabel: 'Double Booking',
-      detailLabel: quick ? 'Quick Shift · 1v1 Race' : 'Full Mountain · 1v1 Race',
-      quoteLabel: 'GARY & GARY:',
-      quoteText: 'clerical error approved. two mortals booked on the exact same slope.',
-      loadLines: [
-        'Issuing second beanie…',
-        'Assigning dual halos…',
-        'Separating Faith bars…',
-      ],
-    };
-  }
-  const split = coopSetup.coop?.ruleset === 'split';
-  return {
-    kind: 'committee',
-    modeLabel: 'Committee of Gods',
-    detailLabel: split ? 'Split Powers' : 'Shared Custody',
-    quoteLabel: 'HEAVEN HR:',
-    quoteText: 'two junior gods, one doomed mortal. please sign the joint liability waiver.',
-    loadLines: [
-      'Assigning dual halos…',
-      'Filing joint custody waiver…',
-      'Briefing co-op gods…',
-    ],
-  };
-}
 
 export class PauseLazy {
   readonly wardrobeHost: HTMLElement;

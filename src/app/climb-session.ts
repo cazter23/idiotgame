@@ -12,9 +12,10 @@ import {
   type GarySkinId,
   type PromotionEvent,
 } from '../sim/citations';
+import { DAY_SHIFT_CAMPAIGN } from '../sim/campaigns';
 import { SKILL, SUMMIT, TICK_MS } from '../sim/config';
 import type { CustomLevelDoc } from '../sim/custom-level';
-import { LEVELS, resolveLevelId, type GameMode, type LevelDef } from '../sim/level';
+import { resolveLevelId, type GameMode, type LevelDef } from '../sim/level';
 import { ALL_POWERS, resolveAllowedLoadout, type PowerKind } from '../sim/powers';
 import { countActiveModifiers } from '../sim/modifiers';
 import type { AuditorRoundResult } from '../sim/auditor-shift';
@@ -134,6 +135,8 @@ export class ClimbSession {
   private releaseCeremonyOwner: (() => void) | null = null;
   private runtime: ClimbSessionRuntime | null = null;
   private sprintSubmitSeq = 0;
+  private skinSyncedForDeploy = false;
+  private prepareAbort: AbortController | null = null;
 
   constructor(private readonly deps: ClimbSessionDeps) {
     this.levelId = deps.initialLevelId;
@@ -353,14 +356,24 @@ export class ClimbSession {
     this.beatSlowMoTotalMs = 0;
   }
 
+  private abortPendingPrepare(): void {
+    if (!this.prepareAbort) return;
+    this.prepareAbort.abort();
+    this.prepareAbort = null;
+  }
+
   /** Clear all climb-scoped modals, ceremonies, timers, and per-climb counters without spawning a Sim. */
   private clearSessionState(keepPreparedOpening = false): void {
     const rt = this.runtime;
     this.sprintSubmitSeq += 1;
+    this.abortPendingPrepare();
     rt?.pause.setSprintLeaderboardState?.(null);
     this.climbCallback = undefined;
     this.firstClearPhotoId = undefined;
-    if (!keepPreparedOpening) this.preparedOpening = null;
+    if (!keepPreparedOpening) {
+      this.preparedOpening = null;
+      this.skinSyncedForDeploy = false;
+    }
     this.requisition?.close();
     this.releaseCeremony();
     rt?.storyDirector.cancelAll();
@@ -548,9 +561,11 @@ export class ClimbSession {
     if (!modeCapabilities.isLocalMp) rt.pause.clearCoopInput?.();
     this.setLaunchEligibility(modeCapabilities);
     this.resetClimbState({ syncSkin: true, mountRenderer: false, syncUi: false });
+    this.skinSyncedForDeploy = true;
     onProgress(10, 0);
     await rt.renderer.prepareSim(this.sim, onProgress, isCancelled);
     if (isCancelled?.()) {
+      this.skinSyncedForDeploy = false;
       if (coopSetup || modeCapabilities.isLocalMp) {
         this.match.clear();
         if (modeCapabilities.isLocalMp) rt.pause.clearCoopInput?.();
@@ -562,6 +577,7 @@ export class ClimbSession {
       film && rt.storyDirector.checkEligibility(film.intro, { isCasualCampaign: true, isEligible: true }).play,
     );
     if (willPlayOpening && film) {
+      let aborted = false;
       try {
         const openingDef =
           film.intro === '001A'
@@ -572,15 +588,50 @@ export class ClimbSession {
                 prepTrack,
               )
             : await rt.storyDirector.registry.resolve(film.intro);
-        if (isCancelled?.()) return;
+        if (isCancelled?.()) {
+          this.skinSyncedForDeploy = false;
+          return;
+        }
         if (openingDef) {
           if (openingDef.prepare) {
-            await openingDef.prepare(this.buildCinematicContext(), new AbortController().signal);
+            this.abortPendingPrepare();
+            const controller = new AbortController();
+            this.prepareAbort = controller;
+            let pollTimer: ReturnType<typeof setInterval> | undefined;
+            if (isCancelled) {
+              if (isCancelled()) {
+                controller.abort();
+              } else {
+                pollTimer = setInterval(() => {
+                  if (isCancelled()) {
+                    controller.abort();
+                    if (pollTimer !== undefined) {
+                      clearInterval(pollTimer);
+                      pollTimer = undefined;
+                    }
+                  }
+                }, 50);
+              }
+            }
+            try {
+              await openingDef.prepare(this.buildCinematicContext(), controller.signal);
+            } finally {
+              if (pollTimer !== undefined) clearInterval(pollTimer);
+              aborted = controller.signal.aborted;
+              if (this.prepareAbort === controller) this.prepareAbort = null;
+            }
           }
-          if (isCancelled?.()) return;
+          if (isCancelled?.() || aborted) {
+            this.skinSyncedForDeploy = false;
+            return;
+          }
           this.preparedOpening = { levelId: this.sim.level.id, mode: this.sim.mode, def: openingDef };
         }
       } catch {
+        if (isCancelled?.() || aborted) {
+          this.skinSyncedForDeploy = false;
+          return;
+        }
         // Fall back to StoryDirector's normal async prepare + error recovery on Deploy.
       }
     } else {
@@ -607,6 +658,8 @@ export class ClimbSession {
     const prepTrack = (track: Parameters<GameAudio['prepareTrack']>[0]) =>
       this.deps.audio.prepareTrack(track);
     this.firstClearPhotoId = undefined;
+    const shouldSyncSkin = !this.skinSyncedForDeploy;
+    this.skinSyncedForDeploy = false;
     if (selected && deployedLevelId && deployedMode) {
       // Casual and Sprint share terrain + 3D world, so re-init only the lightweight Sim/HUD/atmosphere.
       this.modifiers = coopSetup ? {} : { ...selected };
@@ -619,7 +672,7 @@ export class ClimbSession {
           : this.deps.career.sanitizeLoadout(deployedLoadout, this.levelId);
       }
       this.setLaunchEligibility(this.match.capabilities(this.mode));
-      this.resetClimbState({ syncSkin: true, keepPreparedOpening: true, prepareAudio: false });
+      this.resetClimbState({ syncSkin: shouldSyncSkin, keepPreparedOpening: true, prepareAudio: false });
     }
     this.deps.audio.prepareLevel(this.sim);
     this.deps.resetClock();
@@ -889,7 +942,7 @@ export class ClimbSession {
           modifiers: this.sim.modifiers,
           bestDevotionStreak: this.sim.bestDevotionStreak,
           sprintRecords: rt.pause.getAllSprintBests(),
-          allLevelIds: LEVELS.map((level) => level.id),
+          allLevelIds: DAY_SHIFT_CAMPAIGN.levelIds,
           shrinesBuilt: this.sim.shrines.length,
           synergiesCount: this.synergiesThisClimb,
           clutchSavesCount: this.clutchSavesThisClimb,

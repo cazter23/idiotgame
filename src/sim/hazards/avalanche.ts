@@ -1,7 +1,7 @@
-import { resort } from '../levels/resort';
 import Matter from 'matter-js';
 import { AVALANCHE, CAT, GARY, POWERS, TICK_MS, WIPEOUT } from '../config';
 import type { AvalancheDef, Pt } from '../level';
+import type { AvalancheBehavior } from '../mountains';
 import type { Gary } from '../gary';
 import { CAUSES, LINES } from '../lines';
 import {
@@ -13,6 +13,7 @@ import {
 } from './hazard';
 
 export type AvalancheState = 'dormant' | 'telegraph' | 'flowing' | 'dissipated';
+export type AvalancheMode = AvalancheBehavior['mode'];
 
 export interface AvalancheMass {
   readonly body: Matter.Body;
@@ -48,7 +49,19 @@ export class Avalanche implements Hazard {
   frontSpeed = 0;
   /** Readable, individually divertible snow masses carried along the front. */
   readonly masses: AvalancheMass[] = [];
-  burial = 0;
+  private readonly burialByGary = new Map<Gary, number>();
+  /** Highest active burial progress across alive Garys (0..1). */
+  get burial(): number {
+    let max = 0;
+    for (const [gr, progress] of this.burialByGary) {
+      if (gr.alive && progress > max) max = progress;
+    }
+    return max;
+  }
+  /** Per-Gary avalanche burial progress (0..1). */
+  burialFor(g: Gary): number {
+    return g.alive ? (this.burialByGary.get(g) ?? 0) : 0;
+  }
   /** Sim timestamp when the wave transitioned to `'dissipated'`, for smooth runout settling visuals. */
   dissipatedAt = -Infinity;
   /** Whether the perched trigger boulder has already sheared off and impacted the snowpack during telegraph. */
@@ -60,22 +73,37 @@ export class Avalanche implements Hazard {
   /** Disarmed if Gary spawned/respawned already past triggerX so it never spawns on top of him. */
   private respawnDisarmed = false;
 
+  private readonly behaviorOverride?: Partial<AvalancheBehavior>;
+
   constructor(
     private ctx: Ctx,
     readonly def: AvalancheDef,
+    behavior?: Partial<AvalancheBehavior>,
   ) {
     this.lureText = def.lureText?.trim() || 'WHOA BIG SNOW!!';
     this.frontX = def.ridgeX;
+    this.behaviorOverride = behavior;
+  }
+
+  /** Behavioral mode derived from explicit options or the active mountain director (`'chase'` vs `'burial'`). */
+  get avalancheMode(): AvalancheMode {
+    return this.behaviorOverride?.mode ?? this.ctx.avalancheBehavior?.mode ?? 'burial';
+  }
+
+  private get bridgeGapSpans(): readonly (readonly [number, number, ...number[]])[] {
+    return this.behaviorOverride?.bridgeGapSpans ?? this.ctx.avalancheBehavior?.bridgeGapSpans ?? [];
+  }
+
+  private get isChaseMode(): boolean {
+    return this.avalancheMode === 'chase';
   }
 
   // Snow pours across narrow ravines at lip height. Don't strand its leading masses on the floor.
   flowY(x: number): number {
-    if (this.ctx.level.resort) {
-      for (const [left, right] of resort.gaps) {
-        if (x < left || x > right) continue;
-        const y = this.ctx.terrain.heightAt(left - 1);
-        return y + (this.ctx.terrain.heightAt(right + 1) - y) * (x - left) / (right - left);
-      }
+    for (const [left, right] of this.bridgeGapSpans) {
+      if (x < left || x > right) continue;
+      const y = this.ctx.terrain.heightAt(left - 1);
+      return y + (this.ctx.terrain.heightAt(right + 1) - y) * (x - left) / (right - left);
     }
     return this.ctx.terrain.heightAt(x);
   }
@@ -237,7 +265,7 @@ export class Avalanche implements Hazard {
         frictionAir: 0.004,
         restitution: 0.25,
         label: 'avalancheMass',
-        collisionFilter: { category: CAT.boulder, mask: this.ctx.level.resort ? 0xffffffff & ~CAT.gary : 0xffffffff, group: 0 },
+        collisionFilter: { category: CAT.boulder, mask: this.isChaseMode ? 0xffffffff & ~CAT.gary : 0xffffffff, group: 0 },
       });
       Matter.Body.setVelocity(body, { x: this.frontSpeed * 1.05, y: -0.8 });
       Matter.Composite.add(this.ctx.world, body);
@@ -254,12 +282,11 @@ export class Avalanche implements Hazard {
 
   update(now: number): void {
     if (this.removed) return;
-    const g = this.ctx.gary;
 
     if (this.state === 'dormant') {
       if (!this.armedChecked && this.ctx.garys.some((gr) => gr.alive)) {
         this.armedChecked = true;
-        if (!this.ctx.level.resort && this.ctx.garys.every((gr) => !gr.alive || gr.x >= this.def.triggerX - 40)) {
+        if (!this.isChaseMode && this.ctx.garys.every((gr) => !gr.alive || gr.x >= this.def.triggerX - 40)) {
           this.respawnDisarmed = true;
           return;
         }
@@ -272,7 +299,7 @@ export class Avalanche implements Hazard {
         this.state = 'telegraph';
         this.stateAt = now;
         this.telegraphProgress = 0;
-        this.frontX = this.ctx.level.resort ? Math.max(this.def.ridgeX, triggerGary.x - 430) : this.def.ridgeX;
+        this.frontX = this.isChaseMode ? Math.max(this.def.ridgeX, triggerGary.x - 430) : this.def.ridgeX;
         if (triggerGary.trialPhysics && !triggerGary.target) triggerGary.say(triggerGary.line(LINES.lure.avalanche!), AVALANCHE.telegraphMs, 'lure');
         this.ctx.emit({ type: 'avalancheCrack', x: this.frontX, y: this.frontY });
         this.ctx.message('The ridge cracks! Outrun or divert the avalanche!');
@@ -308,7 +335,7 @@ export class Avalanche implements Hazard {
       if (this.ctx.powers.isPointInChrono(this.frontX, this.frontY - 35)) return;
 
       // World-space flow driven purely by terrain slope (never rubber-bands to Gary).
-      const slope = this.ctx.level.resort
+      const slope = this.isChaseMode
         ? Math.atan2(this.flowY(this.frontX + 10) - this.flowY(this.frontX - 10), 20)
         : this.ctx.terrain.slopeAt(this.frontX);
       const sinSlope = Math.sin(slope); // >0 = downhill right
@@ -321,7 +348,7 @@ export class Avalanche implements Hazard {
         this.frontSpeed = Math.max(0, this.frontSpeed - AVALANCHE.uphillDrain - Math.max(0, -sinSlope) * 0.06);
       }
 
-      if (this.ctx.level.resort) this.frontSpeed = Math.max(base * .9, this.frontSpeed);
+      if (this.isChaseMode) this.frontSpeed = Math.max(base * .9, this.frontSpeed);
 
       // Earth pillars standing in the flow split and slow the leading edge slightly.
       const splitByPillar = this.ctx.powers.pillars.some(
@@ -336,7 +363,7 @@ export class Avalanche implements Hazard {
         if (m.smashed || m.diverted) continue;
         if (this.ctx.powers.isBodyChronoFrozen(m.body)) continue;
         const desiredX = this.frontX - i * 42;
-        if (this.ctx.level.resort && m.body.position.y > this.flowY(desiredX) - m.radius + 6) {
+        if (this.isChaseMode && m.body.position.y > this.flowY(desiredX) - m.radius + 6) {
           Matter.Body.setPosition(m.body, { x: desiredX, y: this.flowY(desiredX) - m.radius - 4 });
           Matter.Body.setVelocity(m.body, { x: stepVx, y: -1 });
         }
@@ -368,7 +395,7 @@ export class Avalanche implements Hazard {
         if (
           gr.alive &&
           !gr.inRespawnProtection(now) &&
-          !this.ctx.level.resort && !this.isGarySheltered(gr) &&
+          !this.isChaseMode && !this.isGarySheltered(gr) &&
           gr.x < this.frontX - 48 &&
           gr.x > this.frontX - 170 &&
           this.masses.some((m) => !m.smashed && !m.diverted)
@@ -377,40 +404,61 @@ export class Avalanche implements Hazard {
         }
       }
 
-      // The resort wave carries Gary along its face. A jump or a pillar breaks contact.
-      if (this.ctx.level.resort && g.alive && !g.inRespawnProtection(now)) {
-        const caught = g.x < this.frontX - 10 && (this.burial > 0 || g.x > this.frontX - 90)
-          && !this.isGarySheltered(g) && this.masses.some(m => !m.diverted && !m.smashed);
-        if (caught) {
-          if (!this.burial) {
-            g.say('PULL ME OUT!!', WIPEOUT.burialMs, 'startled');
-            this.ctx.message('Gust up! Pull Gary out of the avalanche!');
+      // The chase wave carries each caught Gary along its face. A jump or a pillar breaks contact.
+      if (this.isChaseMode) {
+        const hasActiveMass = this.masses.some((m) => !m.diverted && !m.smashed);
+        for (const gr of this.ctx.garys) {
+          if (!gr.alive || gr.inRespawnProtection(now)) {
+            this.burialByGary.delete(gr);
+            continue;
           }
-          this.burial += TICK_MS / WIPEOUT.burialMs;
-          const carry = stepVx + (this.frontX - 45 - g.x) * 0.1;
-          Matter.Body.setVelocity(g.body, { x: Math.max(carry, g.body.velocity.x), y: g.body.velocity.y });
-          if (this.burial >= 1) this.ctx.killGary(g.line(CAUSES.avalanche), 'snowballed', g);
-        } else this.burial = 0;
+          const prev = this.burialByGary.get(gr) ?? 0;
+          const caught =
+            gr.x < this.frontX - 10 &&
+            (prev > 0 || gr.x > this.frontX - 90) &&
+            !this.isGarySheltered(gr) &&
+            hasActiveMass;
+          if (caught) {
+            if (prev === 0) {
+              gr.say('PULL ME OUT!!', WIPEOUT.burialMs, 'startled');
+              this.ctx.message('Gust up! Pull Gary out of the avalanche!');
+            }
+            const next = prev + TICK_MS / WIPEOUT.burialMs;
+            this.burialByGary.set(gr, next);
+            const carry = stepVx + (this.frontX - 45 - gr.x) * 0.1;
+            Matter.Body.setVelocity(gr.body, { x: Math.max(carry, gr.body.velocity.x), y: gr.body.velocity.y });
+            if (next >= 1) {
+              this.burialByGary.delete(gr);
+              this.ctx.killGary(gr.line(CAUSES.avalanche), 'snowballed', gr);
+            }
+          } else {
+            this.burialByGary.delete(gr);
+          }
+        }
       }
 
       if (this.frontX >= this.def.runoutX || this.frontSpeed <= 0.35) {
         const runoutX = this.frontX;
         const runoutY = this.flowY(runoutX);
-        this.burial = 0;
+        this.burialByGary.clear();
         this.state = 'dissipated';
         this.dissipatedAt = now;
         this.passed = true;
         this.clearMasses();
         this.ctx.emit({ type: 'resortBeat', kind: 'avalancheRunout', x: runoutX, y: runoutY });
-        if (this.ctx.level.resort && g.alive && g.x >= this.def.runoutX - 180) {
-          g.say('take that, snow!', 1200, 'thanks');
+        if (this.isChaseMode) {
+          for (const gr of this.ctx.garys) {
+            if (gr.alive && gr.x >= this.def.runoutX - 180) {
+              gr.say('take that, snow!', 1200, 'thanks');
+            }
+          }
         }
       }
     }
   }
 
   reset(): void {
-    this.burial = 0;
+    this.burialByGary.clear();
     this.dissipatedAt = -Infinity;
     this.rockDropped = false;
     this.clearMasses();

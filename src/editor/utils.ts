@@ -1,5 +1,9 @@
 /** Shared numeric bounds, DOM helpers, and safe storage access for Field Architect. */
 
+import { escapeHtml } from '../ui/html';
+
+export { escapeHtml };
+
 export const SURFACE_Y_MIN = 400;
 export const SURFACE_Y_MAX = 6500;
 export const INSPECTOR_WIDTH_PX = 304;
@@ -10,14 +14,6 @@ export function clamp(value: number, min: number, max: number): number {
 
 export function snap(value: number, step = 10): number {
   return Math.round(value / step) * step;
-}
-
-export function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
 }
 
 export function isEditableElement(target: EventTarget | null): boolean {

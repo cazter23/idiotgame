@@ -797,9 +797,9 @@ function prepareSummit(p: Pose, progress: number, calm: boolean, porch: boolean)
   }
 }
 
-function summitApproach(p: Pose, sim: Sim, calm: boolean, porch: boolean) {
+function summitApproach(p: Pose, sim: Sim, calm: boolean, porch: boolean, garyOverride?: Gary) {
   const { power, powerAt, airAt, direction: launchDirection } = sim.summitPerformance;
-  const g = sim.gary;
+  const g = garyOverride ?? sim.gary;
   const { x, y } = g.body.velocity;
   const direction = power ? launchDirection : Math.abs(x) > 0.4 ? Math.sign(x) : g.facing;
   const age = sim.now - (power ? powerAt : airAt ?? sim.now);
@@ -861,8 +861,8 @@ function summitApproach(p: Pose, sim: Sim, calm: boolean, porch: boolean) {
   }
 }
 
-function summitImpact(p: Pose, sim: Sim, age: number, calm: boolean, porch: boolean) {
-  const g = sim.gary;
+function summitImpact(p: Pose, sim: Sim, age: number, calm: boolean, porch: boolean, garyOverride?: Gary) {
+  const g = garyOverride ?? sim.gary;
   const { boopPower } = sim.summitPerformance;
   const direction = boopPower ? sim.summitPerformance.direction : g.facing;
   const release = smoothstep(age, 70, porch ? 520 : 350);
@@ -995,8 +995,9 @@ function summitRecovery(p: Pose, sim: Sim, age: number, missed: boolean, rebound
   }
 }
 
-function summitPose(p: Pose, sim: Sim, calm: boolean) {
-  const { now, gary: g, summitBoopAt } = sim;
+function summitPose(p: Pose, sim: Sim, calm: boolean, garyOverride?: Gary) {
+  const { now, summitBoopAt } = sim;
+  const g = garyOverride ?? sim.gary;
   const act = sim.summitPerformance;
   const phase = sim.audacity?.sun.porchPhase;
   const airborne = act.airAt !== null || g.body.velocity.y < -SUMMIT.presentationTakeoffSpeed;
@@ -1012,9 +1013,9 @@ function summitPose(p: Pose, sim: Sim, calm: boolean) {
   // Physical departures and fresh touches take precedence over the previous performance.
   if (airborne) {
     if (rebound) {
-      summitImpact(p, sim, contactAge, calm, porch && sim.summitBoopCount === 1);
+      summitImpact(p, sim, contactAge, calm, porch && sim.summitBoopCount === 1, g);
     } else {
-      summitApproach(p, sim, calm, porch && !act.power);
+      summitApproach(p, sim, calm, porch && !act.power, g);
       if (missed) {
         const age = now - act.nearMissAt!;
         const reach = 1 - smoothstep(age, 160, 410);
@@ -1099,7 +1100,7 @@ export class GaryAnimation {
     if (titleTime === undefined && g.state === 'won' && !sim.doubleBooking) {
       this.locomotion.reset();
       const p = Object.assign(this.summitSample, this.summitNeutral);
-      summitPose(p, sim, this.reducedMotion);
+      summitPose(p, sim, this.reducedMotion, g);
       return p;
     }
     const p = neutral(g.facing);

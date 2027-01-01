@@ -5,6 +5,7 @@ import type { BoulderSkinId, EarthSkinId, NimbusSkinId, PowerFxId, ShrineMonumen
 import { getLevel, type LevelDef } from '../sim/level';
 import type { Sim, SimEvent } from '../sim/sim';
 import { GRAVE_Z, GRAVE_Z_SPREAD, SHRINE_Z, fromX, toLen, toX, toY } from './coords';
+import { activeGarys } from './mountain-kit';
 import {
   GLOW_PLANE_GEO,
   getGlowTexture,
@@ -1112,9 +1113,19 @@ export class WorldView {
         (1 + Math.cos(t * 13) * 0.12) * (1 + dusk * 0.18),
       );
     }
+    const garys = activeGarys(sim);
     for (const marmot of this.marmots) {
       if (Math.abs(marmot.x - cx) > span) continue;
-      updateMarmotPerformance(marmot, sim.gary.x, dt, t, this.reducedMotion, sim.won, this.marmotApproachLead);
+      let nearestX = garys[0].x;
+      let bestDist = Math.abs(nearestX - marmot.x);
+      for (let i = 1; i < garys.length; i++) {
+        const d = Math.abs(garys[i].x - marmot.x);
+        if (d < bestDist) {
+          bestDist = d;
+          nearestX = garys[i].x;
+        }
+      }
+      updateMarmotPerformance(marmot, nearestX, dt, t, this.reducedMotion, sim.won, this.marmotApproachLead);
     }
     this.cloudDrift += dt * 0.25;
     this.updateClouds();
@@ -1125,7 +1136,7 @@ export class WorldView {
     for (let i = 0; i < this.windsocks.length; i++) {
       const ws = this.windsocks[i];
       if (Math.abs(ws.simX - cx) > span) continue;
-      const activeZone = sim.gary.x >= ws.x1 && sim.gary.x <= ws.x2;
+      const activeZone = garys.some((g) => g.x >= ws.x1 && g.x <= ws.x2);
       const strength = activeZone ? sim.wind.strength : 0.18 + 0.08 * Math.sin(t * 1.4 + ws.phase);
       const lift = THREE.MathUtils.clamp(strength, 0.1, 1);
       // Droops down (≈ -2.55 rad) when calm, snaps horizontal (≈ ±1.55 rad in wind dir) when blowing!
@@ -1148,10 +1159,12 @@ export class WorldView {
     for (let i = 0; i < this.triggerPads.length; i++) {
       const tp = this.triggerPads[i];
       if (Math.abs(tp.x - cx) > span) continue;
-      const pressed =
-        Math.abs(sim.gary.x - tp.x) <= tp.halfWidth + 16 &&
-        Math.abs(sim.gary.feetY - tp.y) <= 28 &&
-        sim.gary.grounded(sim.now);
+      const pressed = garys.some(
+        (g) =>
+          Math.abs(g.x - tp.x) <= tp.halfWidth + 16 &&
+          Math.abs(g.feetY - tp.y) <= 28 &&
+          g.grounded(sim.now),
+      );
       if (pressed !== tp.pressed) {
         tp.pressed = pressed;
         tp.plate.position.y = pressed ? 0.07 : 0.13;

@@ -15,6 +15,7 @@ import { nextHazardId, type Ctx, type Hazard, type HazardType } from './hazard';
 export class MovingPlatform implements Hazard {
   readonly kind = 'movingPlatform';
   readonly id = nextHazardId();
+  get triggerId(): string | undefined { return this.def.id; }
   readonly lureText = '';
   readonly lureRadius = 0;
   ignoredUntil = 0;
@@ -123,6 +124,10 @@ export class MovingPlatform implements Hazard {
 
   owns(body: Matter.Body): boolean {
     return body === this.body;
+  }
+
+  onTrigger(): void {
+    this.triggerToggle();
   }
 
   /** Toggle/activate this platform from a linked custom triggerPad. */

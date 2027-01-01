@@ -1,6 +1,7 @@
 import { SKILL, SPRINT } from '../sim/config';
 import { getLevel, type LevelEntry } from '../sim/level';
 import { sprintMedalIcon } from './run-summary/helpers';
+import { escapeHtml } from './html';
 import { formatSprintTime } from './run-records';
 
 export const SPRINT_GUIDE_SEEN_KEY = 'keep-gary-alive.sprint-guide-seen';
@@ -49,14 +50,6 @@ export function closeSprintGuideIfOpen(): boolean {
   if (!isSprintGuideOpen()) return false;
   activeGuide?.close();
   return true;
-}
-
-function escapeHtml(text: string): string {
-  return text
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;');
 }
 
 function sprintHeroSvg(): string {

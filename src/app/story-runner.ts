@@ -1,6 +1,5 @@
 import type { GameAudio } from '../audio/game-audio';
 import type { CinematicContext } from '../cinematics/types';
-import { drawing as gardenDrawing, leaflet as gardenLeaflet, snapshot as gardenSnapshot } from '../render/story/garden-set';
 import type { GarySkinId } from '../sim/citations';
 import { LEVELS } from '../sim/level';
 import type { Sim } from '../sim/sim';
@@ -211,9 +210,25 @@ export function createEndingCutsceneHandle(host: StoryRunnerHost) {
   };
 }
 
+type GardenSetModule = typeof import('../render/story/garden-set');
+let gardenSetPromise: Promise<GardenSetModule> | null = null;
+
+function loadGardenSet(): Promise<GardenSetModule> {
+  if (!gardenSetPromise) {
+    gardenSetPromise = import('../render/story/garden-set').catch((err) => {
+      gardenSetPromise = null;
+      throw err;
+    });
+  }
+  return gardenSetPromise;
+}
+
 export async function openArchives(host: StoryRunnerHost, onRedraw: () => void): Promise<void> {
   const rt = host.requireRuntime();
-  const { openArchives: openArchivesModal } = await import('../ui/first-case');
+  const [{ openArchives: openArchivesModal }, gardenSet] = await Promise.all([
+    import('../ui/first-case'),
+    loadGardenSet(),
+  ]);
   if (!rt.title.titleIsActive() || rt.storyDirector.isBusy || document.querySelector('dialog.first-case')) return;
   openArchivesModal(
     host.deps.career,
@@ -222,7 +237,7 @@ export async function openArchives(host: StoryRunnerHost, onRedraw: () => void):
     rt.pause.getAllSprintBests(),
     (ids, done) => {
       const context = buildCinematicContext(host, { isManualReplay: true });
-      const finish = (failed = false) => { onRedraw(); done(failed); };
+      const finish = (failed = false, cancelled = false) => { onRedraw(); done(failed, cancelled); };
       const play = (index: number) => {
         const id = ids[index];
         if (!id) { finish(); return; }
@@ -233,13 +248,14 @@ export async function openArchives(host: StoryRunnerHost, onRedraw: () => void):
           hasNextFilm: index < ids.length - 1,
           onDone: () => play(index + 1),
           onSkip: () => finish(),
+          onCancel: () => finish(false, true),
           onError: () => finish(true),
         });
       };
       play(0);
     },
     () => host.deps.audio.menu.play('paper'),
-    { drawing: gardenDrawing, leaflet: gardenLeaflet, snapshot: gardenSnapshot },
+    { drawing: gardenSet.drawing, leaflet: gardenSet.leaflet, snapshot: gardenSet.snapshot },
   );
 }
 

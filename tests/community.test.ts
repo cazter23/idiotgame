@@ -486,6 +486,89 @@ test('CommunityView inline handle editor saves on Enter, cancels on Escape, and 
   });
 });
 
+test('host bridge rejects protocol-relative URLs and normalizes share origins', () => {
+  withFakeDom((dom) => {
+    resetHostBridgeForTests();
+    const win = dom.window as unknown as {
+      __KGA_HOST__?: unknown;
+      location?: { origin: string; pathname: string };
+    };
+    win.location = { origin: 'https://game.example.com', pathname: '/idiotgame/' };
+    try {
+      win.__KGA_HOST__ = { apiBaseUrl: '//evil.example/api', shareOrigin: '//evil.example/steal' };
+      assert.equal(resolveCommunityApiUrl(), '');
+      assert.equal(resolveShareBaseUrl(), 'https://game.example.com/idiotgame/');
+
+      win.__KGA_HOST__ = {
+        apiBaseUrl: 'https://portal.example.com/api/kga//',
+        shareOrigin: '  https://portal.example.com/embed/path?x=1#frag  ',
+      };
+      assert.equal(resolveCommunityApiUrl(), 'https://portal.example.com/api/kga');
+      assert.equal(resolveShareBaseUrl(), 'https://portal.example.com/embed/path/');
+
+      win.__KGA_HOST__ = {
+        apiBaseUrl: 'https://user:pass@portal.example.com/api',
+        shareOrigin: 'https://user:pass@portal.example.com/games/gary',
+      };
+      assert.equal(resolveCommunityApiUrl(), '');
+      assert.equal(resolveShareBaseUrl(), 'https://game.example.com/idiotgame/');
+
+      win.__KGA_HOST__ = { apiBaseUrl: 'https://', shareOrigin: 'javascript:alert(1)' };
+      assert.equal(resolveCommunityApiUrl(), '');
+      assert.equal(resolveShareBaseUrl(), 'https://game.example.com/idiotgame/');
+
+      win.__KGA_HOST__ = { apiBaseUrl: '/api/kga/', shareOrigin: 'http://portal.example.com/foo?q=1' };
+      assert.equal(resolveCommunityApiUrl(), '/api/kga');
+      assert.equal(resolveShareBaseUrl(), 'http://portal.example.com/foo/');
+    } finally {
+      win.__KGA_HOST__ = undefined;
+      resetHostBridgeForTests();
+    }
+  });
+});
+
+test('EditorHost ?course=&editor=1 never opens an allowRemix=false course in the editor', async () => {
+  const { EditorHost } = await import('../src/app/editor-host');
+  const dom = installFakeDom();
+  try {
+    const host = new EditorHost(new FakeElement('div') as unknown as HTMLElement);
+    host.attach({} as never);
+    const doc = { id: 'locked-doc' } as never;
+    const lockedCourse = {
+      id: 'course-1',
+      shortCode: '1001',
+      title: 'Locked Course',
+      author: 'Architect',
+      allowRemix: false,
+      code: '',
+      updatedAt: 1,
+    } as never;
+    host.activeCustomDoc = doc;
+    host.activeCommunityCourse = lockedCourse;
+    const opened: Array<{ doc: unknown; request: unknown }> = [];
+    (host as unknown as {
+      openEditor: (doc?: unknown, request?: unknown) => Promise<void>;
+    }).openEditor = async (nextDoc, request) => {
+      opened.push({ doc: nextDoc, request });
+    };
+
+    await host.initBootView({ editorRequested: true });
+    assert.equal(opened.length, 1);
+    assert.equal(opened[0].doc, undefined, 'locked community doc must not open in editor');
+    assert.equal(opened[0].request, undefined);
+
+    opened.length = 0;
+    host.activeCommunityCourse = { ...(lockedCourse as object), allowRemix: true } as never;
+    await host.initBootView({ editorRequested: true });
+    assert.equal(opened.length, 1);
+    assert.equal(opened[0].doc, doc);
+    assert.equal((opened[0].request as unknown as { source?: string } | undefined)?.source, 'remix');
+  } finally {
+    resetHostBridgeForTests();
+    dom.restore();
+  }
+});
+
 test('CommunityView paginates large catalogs, supports compact view, filter reset, and keyboard tab navigation', async () => {
   const { CommunityView } = await import('../src/community/community-view');
   const dom = installFakeDom();

@@ -24,13 +24,13 @@ real time with gusts of wind, pillars of earth and boulders from the sky — all
 ```bash
 npm run dev              # live game (?level=<id>, ?mode=sprint, ?at=<x>, ?tune, ?debug, ?fps)
 npm run typecheck        # game, tests and scripts
-npm test                 # headless test suite (~2 s)
+npm test                 # headless test suite (all test files; can take a while)
 npm run build            # production build
 npm run sim -- 60 [x]    # watch headless 60 s run with no god helping (check no RAGDOLL BROKE)
 npm run bot              # plays full climbs (--wind, --smash, -v, KEY=value overrides)
 ```
 
-- `?level=<id>` (`tutorial`, `mt-blunder`, `mt-wipeout`, `mt-sizzle`, `mt-mirage`, `mt-audacity`) + `?mode=sprint` jumps straight into a mountain/mode; `?at=<x>` jumps to an x coordinate (Sunny Foothills summit = 5140, storm = 4580; Mt. Blunder summit ≈ 10760).
+- `?level=<id>` (`tutorial`, `mt-blunder`, `mt-wipeout`, `mt-sizzle`, `mt-mirage`, `mt-audacity`) + `?mode=sprint` jumps straight into a mountain/mode; `?at=<x>` jumps to an x coordinate (Sunny Foothills summit = 4980, storm = 4540; Mt. Blunder summit = 13400).
 - `?debug` (or `` ` `` / `F2` in dev) opens the lazy-loaded **Sky Console** (`src/ui/debug-tools.ts`) with bookmarks, teleport, time scale, invincible/infinite Faith, and physics overlay (every action taints records).
 - `?fps` shows frames per second, draw calls, triangles, and GPU geometries/textures (geometries should stay flat across restarts).
 - Headless browser testing: `window.__game = { sim, renderer, pause, settings, setLevel, worldToScreen(x, y) }`. Wait on `__game.sim.now` rather than wall-clock time. For software WebGL Chromium: `--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader`.
@@ -62,22 +62,26 @@ src/
              mountains (+ sunny, blunder, winter, sizzle, mirage, audacity),
              custom-registry (+ custom-level/, custom-codec).
   app/       Session orchestration: climb-session, mode-policy, match-summary, story-runner, session-debug.
+  cinematics/ Typed film contracts, timeline/registry/player/director, eligibility and lazy campaign chapters.
+  community/ Local/HTTP community course & sprint leaderboard services + host bridge (`window.__KGA_HOST__` / iframe).
   render/    Three.js view (reads sim state, never mutates it). renderer, atmosphere, themes, sun-view, biomes,
-             fps-meter, coords, world, world-terrain, world-scenery, models/, gary-model, gary-view, gary-animation,
-             ghost-view, title-scene, fx/, hazards/, mountain-views (lazy 3D chunks), mountain-presentation (sync hooks).
+             fps-meter, coords, world, world-terrain, world-scenery, models/, story/ (cinematic sets/actors/props),
+             gary-model, gary-view, gary-animation, ghost-view, title-scene, fx/, hazards/, mountain-views (lazy 3D
+             chunks), mountain-presentation (sync hooks).
   audio/     Event-driven Web Audio SFX, voice, footsteps, ambient beds + adaptive score driven by SimEvents and sim state.
   ui/        DOM overlay: hud (+ hud/mode-plugin & per-mode plugins), mode-ui-policy, pause (+ pause/), run-summary/,
              coop-lobby, coop-input, input, gamepad, haptics, challenges, level-loading, level-posters, sprint-ghost,
              menu-nav, ?tune panel, ?debug Sky Console.
   editor/    Field Architect course creator (terrain sculptor, item-geometry, repeat tool, gizmos, inspector, playtest).
   main.ts    Fixed-timestep loop wiring sim → events → renderer/audio/HUD.
+launcher/    Go single-binary desktop wrapper (embeds dist/, serves locally, opens a browser).
 ```
 
 - **Coordinates:** sim is pixels with **y down**; renderer is Three.js units with **y up** (`1 unit = 40 px`, see `src/render/coords.ts`). Moving things live near `z = 0`; stationary props (shrines, graves, spooked bears, decor) use the depth lanes in `src/render/coords.ts`.
 - **Adding a hazard:**
   1. Sim class in `src/sim/hazards/<name>.ts` implementing `Hazard` + `HazardType`, registered in `src/sim/hazards/index.ts`.
   2. View in `src/render/hazards/<name>-view.ts` implementing `HazardView`, registered in `src/render/hazards/index.ts`.
-  3. Place in `src/sim/level.ts`, add lines (`lines.ts`) and tuning (`config.ts`), teach `scripts/bot.ts`, and add tests.
+  3. Place in `src/sim/levels/<name>.ts` (wired from `src/sim/level.ts`), add lines (`lines.ts`) and tuning (`config.ts`), teach `scripts/bot.ts`, and add tests.
   4. If adding a new `DeathKind`, also wire `src/sim/gary.ts`, `src/ui/run-records.ts`, `src/render/fx.ts`, and `src/audio/`.
 - **Adding a game mode (zero core edits to `sim.ts`, `climb-session.ts`, `pause.ts`, `run-summary.ts`, or `hud.ts`):**
   1. Register a `GameModeDriver` via `registerGameMode()` (`src/sim/game-mode.ts`) declaring `ModeCapabilities`.

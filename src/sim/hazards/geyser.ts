@@ -32,6 +32,10 @@ export function geyserEruptEnvelope(p: number): number {
 export class HotSpringGeyser implements Hazard {
   readonly kind = 'geyser';
   readonly id = nextHazardId();
+  get triggerId(): string | undefined { return this.def.id; }
+  onTrigger(now: number): void {
+    this.externalCapUntil = now < this.externalCapUntil ? 0 : now + 60_000;
+  }
   readonly lureText: string;
   readonly noticeStyle = 'crouch' as const;
   get lureRadius() {

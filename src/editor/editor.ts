@@ -213,6 +213,7 @@ export class LevelEditorController {
       get doc() {
         return self.currentDoc;
       },
+      docRevision: () => self.docRevision,
       setDoc: (doc) => {
         self.currentDoc = doc;
       },
@@ -640,6 +641,8 @@ export class LevelEditorController {
       }
       if (gameplaySignature(this.currentDoc) !== dragBaseline.gameplaySig) {
         this.publishFlow.invalidateCertification();
+      } else {
+        this.restoreCertificationFrom(dragBaseline.snapshot);
       }
       const visualChanged = visualSignature(this.currentDoc) !== dragBaseline.visualSig;
       this.clampSelection();
@@ -668,6 +671,10 @@ export class LevelEditorController {
     }
     if (gameplaySignature(this.currentDoc) !== baseline.gameplaySig) {
       this.publishFlow.invalidateCertification();
+    } else {
+      // A drag that returns to its exact baseline gameplay state must not strip
+      // certification or record a phantom undo entry.
+      this.restoreCertificationFrom(baseline.snapshot);
     }
     this.currentDoc = normalizeCustomLevel(this.currentDoc);
     const afterFull = JSON.stringify(this.currentDoc);
@@ -688,6 +695,13 @@ export class LevelEditorController {
     }
     this.syncAll();
     this.notifyDocChangeSenses(beforeSurface, beforeLoadout);
+  }
+
+  private restoreCertificationFrom(snapshot: CustomLevelDoc): void {
+    if (snapshot.verified === undefined) delete this.currentDoc.verified;
+    else this.currentDoc.verified = snapshot.verified;
+    if (snapshot.clearTimeMs === undefined) delete this.currentDoc.clearTimeMs;
+    else this.currentDoc.clearTimeMs = snapshot.clearTimeMs;
   }
 
   private docSurfaceKey(doc: CustomLevelDoc): string {
@@ -715,6 +729,7 @@ export class LevelEditorController {
     if (!prev) return;
     this.currentDoc = prev;
     this.docRevision++;
+    this.publishFlow.clearResult();
     this.clampSelection();
     this.storageFlow.autosaveCurrent();
     this.issues = validateCustomLevel(this.currentDoc);
@@ -730,6 +745,7 @@ export class LevelEditorController {
     if (!next) return;
     this.currentDoc = next;
     this.docRevision++;
+    this.publishFlow.clearResult();
     this.clampSelection();
     this.storageFlow.autosaveCurrent();
     this.issues = validateCustomLevel(this.currentDoc);
@@ -1047,6 +1063,7 @@ export class LevelEditorController {
 
   private onKeyDown(event: KeyboardEvent): void {
     if (this.destroyed) return;
+    if (this.ui.isModalOpen()) return;
     const active = document.activeElement;
     if (isTypingTarget(event.target) || isTypingTarget(active)) return;
     if (this.homeActive) return;

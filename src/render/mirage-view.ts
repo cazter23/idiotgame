@@ -4,13 +4,20 @@ import { mirage } from '../sim/levels/mt-mirage';
 import type { MirageDebrisKind, MirageRun } from '../sim/mirage';
 import type { Sim } from '../sim/sim';
 import { FRONT_Z, toLen, toX, toY } from './coords';
-import { toonRamp } from './materials';
+import {
+  BOX_GEO,
+  CYL_GEO,
+  OCT_GEO,
+  PLANE_GEO,
+  THIN_RING_GEO,
+  basicMat as basic,
+  celMat as toon,
+  createCelMat as ownToon,
+} from './mountain-kit';
 
 const POOL = 72;
 
-// Shared module-level geometries (allocated once, zero GPU leaks across restarts or level swaps).
-const BOX_GEO = new THREE.BoxGeometry(1, 1, 1);
-const CYL_GEO = new THREE.CylinderGeometry(0.5, 0.5, 1, 10);
+// Mountain-specific shared geometries (generic unit primitives come from mountain-kit).
 const TAPER_GEO = new THREE.CylinderGeometry(0.32, 0.54, 1, 4);
 const CONE_GEO = new THREE.ConeGeometry(0.5, 1, 8);
 const BULB_GEO = new THREE.LatheGeometry(
@@ -21,29 +28,10 @@ const SMILE_GEO = new THREE.TorusGeometry(0.27, 0.039, 6, 16, Math.PI);
 const UMBRELLA_GEO = new THREE.ConeGeometry(0.5, 1, 8, 1, true);
 const PYRAMID_GEO = new THREE.ConeGeometry(0.54, 1, 4);
 const SPHERE_GEO = new THREE.SphereGeometry(0.5, 10, 8);
-const OCT_GEO = new THREE.OctahedronGeometry(0.5, 0);
 const RING_GEO = new THREE.TorusGeometry(0.5, 0.085, 8, 24);
-const THIN_RING_GEO = new THREE.TorusGeometry(0.5, 0.045, 6, 20);
 const DISC_GEO = new THREE.CylinderGeometry(0.5, 0.5, 0.16, 16);
 const OPEN_CYL_GEO = new THREE.CylinderGeometry(1, 1.12, 1, 16, 1, true);
-const PLANE_GEO = new THREE.PlaneGeometry(1, 1);
 const SAND_RIBBON_GEO = new THREE.PlaneGeometry(1, 1, 2, 14);
-
-const toon = (color: number, opts?: { emissive?: number; emissiveIntensity?: number }) =>
-  new THREE.MeshToonMaterial({
-    color,
-    gradientMap: toonRamp,
-    emissive: opts?.emissive ?? 0x000000,
-    emissiveIntensity: opts?.emissiveIntensity ?? 0,
-  });
-
-const basic = (color: number, opacity = 1) =>
-  new THREE.MeshBasicMaterial({
-    color,
-    transparent: opacity < 1,
-    opacity,
-    depthWrite: opacity >= 1,
-  });
 
 // Mt. Mirage Anti-Sand-Soup Signal Palette:
 // - Royal Lapis Blue & Oxidized Verdigris Teal = interactive temple clockwork & optical cradles
@@ -888,7 +876,7 @@ export class MirageView {
       neckCollar.position.set(cx, cy - 0.68, -0.4);
       this.root.add(neckCollar);
 
-      const crystalMat = toon(def.id === 'capstone' ? 0xf2c64c : 0x2a66cc, {
+      const crystalMat = ownToon(def.id === 'capstone' ? 0xf2c64c : 0x2a66cc, {
         emissive: def.id === 'capstone' ? 0x6b4808 : 0x0e2a66,
         emissiveIntensity: 0.3,
       });

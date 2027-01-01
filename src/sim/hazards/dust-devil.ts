@@ -210,7 +210,7 @@ export class DustDevil implements Hazard {
 
       const recentlyForwardGusted = now - g.lastForwardGustAt <= DUST_DEVIL.surfGustWindowMs;
       const highZealUphill =
-        this.ctx.mode === 'sprint' &&
+        this.ctx.capabilities.zealEnabled &&
         g.zeal >= DUST_DEVIL.surfMinZeal &&
         (g.facing > 0 || g.body.velocity.x >= 0.8);
       const dustSurf = recentlyForwardGusted || highZealUphill;

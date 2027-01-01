@@ -1,11 +1,23 @@
 import Matter from 'matter-js';
-import { CAT, GARY, ICE, SKILL, SNOWBALL, SYNERGY, TICK_MS } from '../config';
+import { CAT, GARY, ICE, SKILL, SNOWBALL, SYNERGY, TICK_MS, WIND } from '../config';
 import type { Pt, SnowballZoneDef } from '../level';
 import type { Gary } from '../gary';
 import { CAUSES, LINES } from '../lines';
 import { awardSynergy, bankFrozenFromBoulder, resolvePillarBoulderHit } from '../synergies';
 import { RollingBoulder } from './boulder';
-import { nextHazardId, type Ctx, type Hazard, type HazardType, type NoticeSteering, type ObsessSteering, type RagdollLaunch, type Spawner, type TrapReleaseReason } from './hazard';
+import {
+  nextHazardId,
+  type Ctx,
+  type Hazard,
+  type HazardType,
+  type NoticeSteering,
+  type ObsessSteering,
+  type ProjectileSmashTarget,
+  type RagdollLaunch,
+  type Spawner,
+  type SynergyProjectile,
+  type TrapReleaseReason,
+} from './hazard';
 
 /**
  * A Growing Snowball rolling down a snowy chute ("GIANT SNOWMAN!!"). Starts small and playful —
@@ -88,6 +100,32 @@ export class GrowingSnowball implements Hazard {
     return Math.max(0, Math.min(1, (this.radius - SNOWBALL.minRadius) / span));
   }
 
+  onCrosswind(zone: { readonly x1: number; readonly x2: number }, dir: -1 | 1, strength: number): void {
+    if (WIND.boulderForce <= 0) return;
+    const bx = this.body.position.x;
+    if (bx >= zone.x1 && bx <= zone.x2) {
+      Matter.Body.applyForce(this.body, this.body.position, { x: dir * WIND.boulderForce * strength, y: 0 });
+    }
+  }
+
+  getSynergyProjectile(): SynergyProjectile {
+    return {
+      body: this.body,
+      radius: this.radius,
+      chronoFreezable: true,
+      wreckingEligible: true,
+    };
+  }
+
+  getProjectileSmashTarget(): ProjectileSmashTarget {
+    return {
+      x: this.body.position.x,
+      y: this.body.position.y,
+      radius: this.radius + 10,
+      onHit: () => this.smash(),
+    };
+  }
+
   get isLethalSize(): boolean {
     return this.radius >= SNOWBALL.lethalRadius;
   }
@@ -124,10 +162,12 @@ export class GrowingSnowball implements Hazard {
   gusted(_now: number, strength: number) {
     if (strength >= 2.2) {
       this.fascinationSpent = true;
-      if (this.ctx.gary.target === this) {
-        this.ctx.gary.target = null;
-        if (this.ctx.gary.state === 'notice' || this.ctx.gary.state === 'obsess') {
-          this.ctx.gary.setState('wander', this.ctx.now);
+      for (const g of this.ctx.garys) {
+        if (g.target === this) {
+          g.target = null;
+          if (g.state === 'notice' || g.state === 'obsess') {
+            g.setState('wander', this.ctx.now);
+          }
         }
       }
     }
@@ -321,6 +361,14 @@ export class GrowingSnowball implements Hazard {
   smash() {
     if (this.removed || this.smashing) return;
     if (this.capturedGary) this.popGaryFree(this.ctx.now, { x: 2.4, y: -4 }, true);
+    for (const g of this.ctx.garys) {
+      if (g.target === this) {
+        g.target = null;
+        if (g.state === 'notice' || g.state === 'obsess') {
+          g.setState('wander', this.ctx.now);
+        }
+      }
+    }
     this.smashing = true;
     this.ctx.afterStep(() => {
       this.smashing = false;

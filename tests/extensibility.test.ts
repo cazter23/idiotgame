@@ -127,12 +127,16 @@ test('THEMES covers every LevelVisualTheme and no other render file branches on 
 
   const renderDir = new URL('../src/render/', import.meta.url).pathname;
   const themeFiles = new Set([join(renderDir, 'themes.ts'), join(renderDir, 'theme-presets.ts')]);
+  // `celestial` is also a legitimate style/backdrop/crown enum value, so only treat it as a
+  // theme branch when it is compared against a theme identifier.
+  const themeBranch =
+    /['"](?:autumn-storm|glacier-aurora|volcanic-jungle|desert-mirage)['"]|\b(?:visualTheme|themeId)\b[^\n;]*['"]celestial['"]|['"]celestial['"][^\n;]*\b(?:visualTheme|themeId)\b/;
   for (const file of walkTsFiles(renderDir)) {
     if (themeFiles.has(file)) continue;
     const src = readFileSync(file, 'utf8');
     assert.doesNotMatch(
       src,
-      /['"](autumn-storm|glacier-aurora|volcanic-jungle)['"]/,
+      themeBranch,
       `${file} should read getTheme(...) instead of branching on hardcoded theme names`,
     );
   }
@@ -228,8 +232,15 @@ test('PROP_REGISTRY and MARMOT_GAG registries cover every prop kind and marmot g
 });
 
 test('CITATIONS resolves mountain completions declaratively via CitationDef.levelId with zero hardcoded map', () => {
-  const citationsSrc = readFileSync(new URL('../src/sim/citations.ts', import.meta.url), 'utf8');
-  assert.doesNotMatch(citationsSrc, /CITATION_FOR_MOUNTAIN/);
+  const citationsDir = new URL('../src/sim/citations/', import.meta.url);
+  const citationFiles = [
+    new URL('../src/sim/citations.ts', import.meta.url),
+    ...readdirSync(citationsDir).filter((f) => f.endsWith('.ts')).map((f) => new URL(f, citationsDir)),
+  ];
+  for (const file of citationFiles) {
+    const citationsSrc = readFileSync(file, 'utf8');
+    assert.doesNotMatch(citationsSrc, /CITATION_FOR_MOUNTAIN/, `${file.pathname} must not reintroduce CITATION_FOR_MOUNTAIN`);
+  }
 
   const mountainCitations = CITATIONS.filter((c) => c.levelId);
   assert.equal(mountainCitations.length, LEVELS.length);
@@ -830,7 +841,7 @@ test('a registered UI policy owns pause presentation and can render a solo repor
           pauseHelp: view.pauseHelp,
         },
       });
-      assert.match(view.meta.innerHTML, /Gauntlet &lt;A &amp; B>/);
+      assert.match(view.meta.innerHTML, /Gauntlet &lt;A &amp; B&gt;/);
       assert.doesNotMatch(view.meta.innerHTML, /Gauntlet <A & B>/);
       assert.equal(view.restart.textContent, 'Retry gauntlet');
       assert.equal(view.trailTrack.getAttribute('aria-valuenow'), '25');

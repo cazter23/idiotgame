@@ -8,6 +8,7 @@ import { Atmosphere } from '../src/render/atmosphere';
 import { FEATHER, GARY, SHRINES, SPRINT, SYNERGY } from '../src/sim/config';
 import { LEVELS, getLevel } from '../src/sim/level';
 import { Sim, type SimEvent } from '../src/sim/sim';
+import { verifySprintReplay } from '../src/sim/sprint-replay';
 import { ALL_SYNERGY_KINDS } from '../src/sim/synergies';
 import { TutorialState } from '../src/ui/tutorial-state';
 import {
@@ -818,5 +819,45 @@ test('Sunset Sprint Guide auto-opens once on first Sprint switch, stays replayab
     assert.equal(pauseGuideBtn.hidden, true);
   } finally {
     dom.restore();
+  }
+});
+
+test('verifySprintReplay enforces canonical default seed 1337 and accepts restricted allowedPowers loadouts', () => {
+  // 1) Level without explicit sprint.seed defaults to 1337 and rejects seed-fishing.
+  const noSeedLevel = makeTestLevel({ summitX: 520 });
+  assert.equal(noSeedLevel.sprint, undefined);
+  const sim = new Sim({ level: noSeedLevel, mode: 'sprint', modifiers: { ironGary: true } });
+  assert.equal(sim.seed, 1337);
+  for (let i = 0; i < 600 && !sim.won; i++) sim.tick();
+  assert.equal(sim.won, true);
+  const replay = sim.exportSprintReplay(1);
+  assert.ok(replay);
+  assert.equal(replay.seed, 1337);
+  assert.equal(verifySprintReplay(replay, noSeedLevel).ok, true);
+
+  const fishedSim = new Sim({ level: noSeedLevel, mode: 'sprint', modifiers: { ironGary: true }, seed: 9999 });
+  for (let i = 0; i < 600 && !fishedSim.won; i++) fishedSim.tick();
+  const fishedReplay = fishedSim.exportSprintReplay(1);
+  assert.ok(fishedReplay);
+  assert.equal(fishedReplay.seed, 9999);
+  assert.equal(verifySprintReplay(fishedReplay, noSeedLevel).ok, false, 'seed-fishing must be rejected when level.sprint.seed is omitted');
+
+  // 2) Restricted allowedPowers (0 or 1 spot power) verify cleanly while banned powers are rejected.
+  for (const allowedPowers of [['gust'] as const, ['gust', 'earth'] as const]) {
+    const restricted = makeTestLevel({
+      summitX: 520,
+      rules: { allowedPowers: [...allowedPowers] },
+    });
+    const rSim = new Sim({ level: restricted, mode: 'sprint', modifiers: { ironGary: true } });
+    assert.deepEqual(rSim.loadout, [...allowedPowers]);
+    for (let i = 0; i < 600 && !rSim.won; i++) rSim.tick();
+    assert.equal(rSim.won, true);
+    const rReplay = rSim.exportSprintReplay(1);
+    assert.ok(rReplay);
+    const okRes = verifySprintReplay(rReplay, restricted);
+    assert.equal(okRes.ok, true, `expected valid verification for ${allowedPowers.join(',')}: ${okRes.reason}`);
+
+    const badLoadout = verifySprintReplay({ ...rReplay, loadout: ['gust', 'boulder'] }, restricted);
+    assert.equal(badLoadout.ok, false, 'replay using banned power must be rejected');
   }
 });

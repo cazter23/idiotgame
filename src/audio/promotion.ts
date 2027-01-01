@@ -1,5 +1,91 @@
 import type { SpotPowerKind } from '../sim/powers';
 
+export type BuiltInRevealTheme = 'autumn' | 'snow' | 'ember' | 'sand' | 'celestial';
+export type RevealTheme = BuiltInRevealTheme | (string & {});
+
+export interface MountainRevealAudioSpec {
+  readonly sweepFreq: number;
+  readonly chord: readonly number[];
+}
+
+export interface PromotionSynthApi {
+  tone(f0: number, f1: number, t: number, dur: number, type: OscillatorType, peak: number, attack?: number): void;
+  bell(midi: number, t: number, dur: number, peak: number): void;
+  noise(t: number, dur: number, filterType: BiquadFilterType, freqHz: number, peak: number, attack?: number): void;
+}
+
+export type PowerAcquireAudioHandler = (api: PromotionSynthApi, t: number) => void;
+
+const DEFAULT_REVEAL_AUDIO: MountainRevealAudioSpec = {
+  sweepFreq: 1900,
+  chord: [62, 66, 69, 74], // D major warm
+};
+
+const revealThemeAudio = new Map<string, MountainRevealAudioSpec>([
+  ['autumn', DEFAULT_REVEAL_AUDIO],
+  ['snow', { sweepFreq: 2800, chord: [64, 68, 71, 76, 83] }], // E crisp airy
+  ['ember', { sweepFreq: 950, chord: [57, 62, 64, 69] }], // A sus power
+  ['sand', { sweepFreq: 1400, chord: [60, 62, 67, 72, 74] }], // C open desert
+  ['celestial', { sweepFreq: 1900, chord: [60, 64, 67, 72, 76, 79] }], // grand C shimmer
+]);
+
+/** Register a custom mountain-reveal sparkle chord and sweep frequency for an expansion theme. */
+export function registerMountainRevealAudio(theme: string, spec: MountainRevealAudioSpec): () => void {
+  revealThemeAudio.set(theme, spec);
+  return () => {
+    if (revealThemeAudio.get(theme) === spec) revealThemeAudio.delete(theme);
+  };
+}
+
+/** Resolve mountain-reveal audio spec for `theme`, falling back cleanly for unknown themes. */
+export function getMountainRevealAudio(theme?: RevealTheme): MountainRevealAudioSpec {
+  return (theme ? revealThemeAudio.get(theme) : undefined) ?? DEFAULT_REVEAL_AUDIO;
+}
+
+const powerAcquireAudio = new Map<string, PowerAcquireAudioHandler>([
+  [
+    'nimbus',
+    (api, t) => {
+      // Airy, fluffy, springy upward bounce identity.
+      api.noise(t, 0.24, 'bandpass', 1500, 0.07, 0.02);
+      api.tone(280, 620, t, 0.16, 'sine', 0.15, 0.01);
+      api.tone(420, 560, t + 0.14, 0.16, 'sine', 0.11, 0.01);
+      [72, 76, 79, 84].forEach((m, i) => api.bell(m, t + 0.06 + i * 0.065, 0.78, 0.07));
+    },
+  ],
+  [
+    'tether',
+    (api, t) => {
+      // Bright, golden, elastic harp zip.
+      api.tone(360, 1080, t, 0.18, 'triangle', 0.11, 0.008);
+      api.tone(1080, 680, t + 0.14, 0.15, 'sine', 0.09, 0.008);
+      [69, 73, 76, 81, 85].forEach((m, i) => api.bell(m, t + 0.04 + i * 0.05, 0.82, 0.068));
+    },
+  ],
+  [
+    'chrono',
+    (api, t) => {
+      // Crystalline, temporal, uncanny bell + frozen tick stop.
+      api.tone(1320, 440, t, 0.28, 'sine', 0.09, 0.012);
+      [88, 83, 79, 84, 91].forEach((m, i) => {
+        const hz = midiToHz(m);
+        api.tone(hz, hz * 0.992, t + i * 0.058, 0.88, 'sine', 0.062, 0.04);
+      });
+      // Crisp clock-stop double tick
+      api.noise(t + 0.28, 0.024, 'bandpass', 4200, 0.11, 0.002);
+      api.noise(t + 0.39, 0.024, 'bandpass', 3600, 0.08, 0.002);
+    },
+  ],
+]);
+
+/** Register a custom acquisition flourish for a new expansion power kind. */
+export function registerPowerAcquireAudio(power: string, handler: PowerAcquireAudioHandler): () => void {
+  powerAcquireAudio.set(power, handler);
+  return () => {
+    if (powerAcquireAudio.get(power) === handler) powerAcquireAudio.delete(power);
+  };
+}
+
 export type PromotionAudioCue =
   | { type: 'heavenlyLight' }
   | { type: 'folderDrop' }
@@ -7,12 +93,12 @@ export type PromotionAudioCue =
   | { type: 'promotionFlourish' }
   | { type: 'folderOpen' }
   | { type: 'padlockOpen'; index?: number }
-  | { type: 'mountainReveal'; theme?: 'autumn' | 'snow' | 'ember' | 'sand' | 'celestial' }
+  | { type: 'mountainReveal'; theme?: RevealTheme }
   | { type: 'crateArrive' }
   | { type: 'crateImpact' }
   | { type: 'crateCharge' }
   | { type: 'crateOpen' }
-  | { type: 'powerAcquire'; power: SpotPowerKind }
+  | { type: 'powerAcquire'; power: SpotPowerKind | (string & {}) }
   | { type: 'acceptEquipment' }
   | { type: 'audacityFinale' }
   | { type: 'audacityPowerLit'; index: number };
@@ -27,6 +113,7 @@ const midiToHz = (midi: number) => 440 * 2 ** ((midi - 69) / 12);
 export class PromotionAudio {
   private readonly activeSources = new Set<AudioScheduledSourceNode>();
   private readonly activeNodes = new Set<AudioNode>();
+  private readonly activeGains = new Set<GainNode>();
   private ducked = false;
   private savedMusicGain: number | null = null;
   private noiseCache: AudioBuffer | null = null;
@@ -64,21 +151,27 @@ export class PromotionAudio {
 
   cancelAll() {
     const now = this.context.currentTime;
+    const release = 0.04;
+    for (const gain of this.activeGains) {
+      const param = gain.gain;
+      if (typeof param.cancelAndHoldAtTime === 'function') {
+        param.cancelAndHoldAtTime(now);
+      } else {
+        param.cancelScheduledValues(now);
+        param.setValueAtTime(param.value, now);
+      }
+      param.linearRampToValueAtTime(0, now + release);
+    }
     for (const src of this.activeSources) {
       try {
-        src.stop(now + 0.02);
+        src.stop(now + release + 0.01);
       } catch {
         // Already stopped or not yet started.
       }
     }
+    // Each source's onended disconnects its chain after the short fade-out tail finishes.
+    this.activeGains.clear();
     this.activeSources.clear();
-    for (const node of this.activeNodes) {
-      try {
-        node.disconnect();
-      } catch {
-        // Already disconnected.
-      }
-    }
     this.activeNodes.clear();
   }
 
@@ -194,18 +287,11 @@ export class PromotionAudio {
     this.tone(1560 * shift, 2180 * shift, t + 0.05, 0.18, 'sine', 0.06, 0.008);
   }
 
-  private playMountainReveal(t: number, theme: 'autumn' | 'snow' | 'ember' | 'sand' | 'celestial') {
+  private playMountainReveal(t: number, theme: RevealTheme) {
     // Expanding bright whoosh + biome-tinted sparkle chord.
-    const sweepFreq = theme === 'snow' ? 2800 : theme === 'ember' ? 950 : theme === 'sand' ? 1400 : 1900;
-    this.noise(t, 0.42, 'bandpass', sweepFreq, 0.09, 0.04);
-    const chords: Record<typeof theme, readonly number[]> = {
-      autumn: [62, 66, 69, 74], // D major warm
-      snow: [64, 68, 71, 76, 83], // E crisp airy
-      ember: [57, 62, 64, 69], // A sus power
-      sand: [60, 62, 67, 72, 74], // C open desert
-      celestial: [60, 64, 67, 72, 76, 79], // grand C shimmer
-    };
-    chords[theme].forEach((m, i) => this.bell(m, t + 0.04 + i * 0.055, 0.72, 0.068));
+    const spec = getMountainRevealAudio(theme);
+    this.noise(t, 0.42, 'bandpass', spec.sweepFreq, 0.09, 0.04);
+    spec.chord.forEach((m, i) => this.bell(m, t + 0.04 + i * 0.055, 0.72, 0.068));
   }
 
   private playCrateArrive(t: number) {
@@ -239,31 +325,21 @@ export class PromotionAudio {
     [79, 83, 86, 91, 95].forEach((m, i) => this.bell(m, t + 0.03 + i * 0.04, 0.65, 0.058));
   }
 
-  private playPowerAcquire(t: number, power: SpotPowerKind) {
-    if (power === 'nimbus') {
-      // Airy, fluffy, springy upward bounce identity.
-      this.noise(t, 0.24, 'bandpass', 1500, 0.07, 0.02);
-      this.tone(280, 620, t, 0.16, 'sine', 0.15, 0.01);
-      this.tone(420, 560, t + 0.14, 0.16, 'sine', 0.11, 0.01);
-      [72, 76, 79, 84].forEach((m, i) => this.bell(m, t + 0.06 + i * 0.065, 0.78, 0.07));
-    } else if (power === 'tether') {
-      // Bright, golden, elastic harp zip.
-      this.tone(360, 1080, t, 0.18, 'triangle', 0.11, 0.008);
-      this.tone(1080, 680, t + 0.14, 0.15, 'sine', 0.09, 0.008);
-      [69, 73, 76, 81, 85].forEach((m, i) => this.bell(m, t + 0.04 + i * 0.05, 0.82, 0.068));
-    } else if (power === 'chrono') {
-      // Crystalline, temporal, uncanny bell + frozen tick stop.
-      this.tone(1320, 440, t, 0.28, 'sine', 0.09, 0.012);
-      [88, 83, 79, 84, 91].forEach((m, i) => {
-        const hz = midiToHz(m);
-        this.tone(hz, hz * 0.992, t + i * 0.058, 0.88, 'sine', 0.062, 0.04);
-      });
-      // Crisp clock-stop double tick
-      this.noise(t + 0.28, 0.024, 'bandpass', 4200, 0.11, 0.002);
-      this.noise(t + 0.39, 0.024, 'bandpass', 3600, 0.08, 0.002);
-    } else {
-      [67, 71, 74, 79].forEach((m, i) => this.bell(m, t + i * 0.06, 0.68, 0.07));
+  private playPowerAcquire(t: number, power: string) {
+    const custom = powerAcquireAudio.get(power);
+    if (custom) {
+      custom(
+        {
+          tone: (f0, f1, start, dur, type, peak, attack) => this.tone(f0, f1, start, dur, type, peak, attack),
+          bell: (midi, start, dur, peak) => this.bell(midi, start, dur, peak),
+          noise: (start, dur, filterType, freqHz, peak, attack) =>
+            this.noise(start, dur, filterType, freqHz, peak, attack),
+        },
+        t,
+      );
+      return;
     }
+    [67, 71, 74, 79].forEach((m, i) => this.bell(m, t + i * 0.06, 0.68, 0.07));
   }
 
   private playAcceptEquipment(t: number) {
@@ -291,11 +367,18 @@ export class PromotionAudio {
     this.tone(midiToHz(midi) * 0.5, midiToHz(midi) * 0.5, t, 0.22, 'triangle', 0.05, 0.01);
   }
 
-  private track(src: AudioScheduledSourceNode, nodes: AudioNode[]) {
+  private track(src: AudioScheduledSourceNode, nodes: AudioNode[], gain?: GainNode) {
     this.activeSources.add(src);
     for (const n of nodes) this.activeNodes.add(n);
+    if (gain) this.activeGains.add(gain);
     src.onended = () => {
       this.activeSources.delete(src);
+      if (gain) this.activeGains.delete(gain);
+      try {
+        src.disconnect();
+      } catch {
+        // Already disconnected.
+      }
       for (const n of nodes) {
         this.activeNodes.delete(n);
         try {
@@ -327,7 +410,7 @@ export class PromotionAudio {
     env.gain.linearRampToValueAtTime(peak, t + Math.min(attack, dur * 0.4));
     env.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     osc.connect(env).connect(this.sfxBus);
-    this.track(osc, [env]);
+    this.track(osc, [env], env);
     osc.start(t);
     osc.stop(t + dur + 0.03);
   }
@@ -374,10 +457,10 @@ export class PromotionAudio {
       filter.frequency.setValueAtTime(freqHz, t);
       filter.Q.setValueAtTime(filterType === 'bandpass' ? 1.8 : 0.7, t);
       src.connect(filter).connect(env).connect(this.sfxBus);
-      this.track(src, [filter, env]);
+      this.track(src, [filter, env], env);
     } else {
       src.connect(env).connect(this.sfxBus);
-      this.track(src, [env]);
+      this.track(src, [env], env);
     }
     src.start(t);
     src.stop(t + dur + 0.02);

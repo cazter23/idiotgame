@@ -13,10 +13,17 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: launcher/go.mod
       - run: npm ci
       - name: Typecheck (game and tests)
         run: npm run typecheck
       - name: Tests (Gary's behaviour, powers, ragdoll, house rules)
         run: npm test
+      - name: Launcher tests
+        run: cd launcher && go test -p 1 -v ./...
       - name: Build
         run: npm run build
+      - name: Check bundle chunks
+        run: node scripts/check-bundle.mjs

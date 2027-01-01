@@ -61,6 +61,7 @@ export class Hud {
   private cardSub: HTMLElement;
   private cardHint: HTMLElement;
   private sprintRef: SprintRecord | null = null;
+  private readonly pluginHost: HudPluginHost;
   private readonly modePlugins = new Map<SimModeId, HudModePluginInstance>();
   private activeModeId?: SimModeId;
   private activeTraversalId?: SimModeId;
@@ -216,7 +217,7 @@ export class Hud {
     this.captionLayer.setAttribute('aria-live', 'polite');
     this.captionLayer.setAttribute('aria-label', 'Sound captions');
     this.tutorial = new TutorialOverlay(this.root);
-    const pluginHost: HudPluginHost = {
+    this.pluginHost = {
       root: this.root,
       topBar: top,
       tray: this.controls,
@@ -244,12 +245,33 @@ export class Hud {
       prefersReducedMotion: () => this.prefersReducedMotion(),
       clearDeathCard: () => this.clearDeathCard(),
     };
+    this.syncRegisteredModePlugins();
+    this.setLoadout(DEFAULT_LOADOUT);
+  }
+
+  /** Mount any mode plugins registered after this HUD was constructed and prune unregistered ones. */
+  private syncRegisteredModePlugins(): boolean {
+    let changed = false;
+    for (const [id, instance] of [...this.modePlugins]) {
+      if (HUD_MODE_PLUGINS.has(id)) continue;
+      instance.setActive(false);
+      this.modePlugins.delete(id);
+      changed = true;
+    }
     for (const [id, plugin] of HUD_MODE_PLUGINS) {
-      const instance = plugin.mount(pluginHost);
+      if (this.modePlugins.has(id)) continue;
+      const instance = plugin.mount(this.pluginHost);
       instance.setActive(false);
       this.modePlugins.set(id, instance);
+      if (this.powerSlots.size > 0) {
+        for (const [kind, slot] of this.powerSlots) instance.decoratePowerSlot?.(kind, slot);
+        instance.onLoadoutChanged?.(this.pluginHost.getLoadout());
+        if (this.coopInput) instance.onCoopInputChanged?.(this.coopInput);
+        if (this.sprintRef) instance.onSprintReferenceChanged?.(this.sprintRef);
+      }
+      changed = true;
     }
-    this.setLoadout(DEFAULT_LOADOUT);
+    return changed;
   }
 
   /** Rebuild the HUD power badges and Faith cost ticks for the active loadout. */
@@ -668,7 +690,8 @@ export class Hud {
 
   private syncActivePlugins(sim?: Sim) {
     const [modeId, traversalId] = resolveHudPluginIds(sim);
-    if (modeId === this.activeModeId && traversalId === this.activeTraversalId) return;
+    const mounted = this.syncRegisteredModePlugins();
+    if (!mounted && modeId === this.activeModeId && traversalId === this.activeTraversalId) return;
     this.activeModeId = modeId;
     this.activeTraversalId = traversalId;
     const next: HudModePluginInstance[] = [];
@@ -969,7 +992,14 @@ export class Hud {
       this.ascent.style.width = `${ascentPct}%`;
     }
     const wave = sim.winter?.wave;
-    const altitude = sim.winter?.guidance || sim.blunder?.guidance || sim.sizzle?.guidance || sim.mirage?.guidance || sim.audacity?.guidance || (sim.winter?.chase && wave
+    let guidance: string | null | undefined;
+    for (const director of sim.directors ?? []) {
+      if (director.guidance) {
+        guidance = director.guidance;
+        break;
+      }
+    }
+    const altitude = guidance || (sim.winter?.chase && wave
       ? `❄ ${Math.max(0, Math.round((leadX - wave.frontX) / 10))} m behind`
       : `${sim.altitude.toFixed(0)} m`);
     if (this.altitude.textContent !== altitude) this.altitude.textContent = altitude;

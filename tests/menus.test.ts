@@ -286,6 +286,31 @@ test('Loadout chips show compact slot badges, expose keybinds in title, and swap
   }
 });
 
+test('pause shortcut help HTML-escapes malicious keybind strings', async () => {
+  const { keycapsHtml, renderPauseHelp } = await import('../src/ui/pause/pause-dom');
+  const { defaultSettings } = await import('../src/ui/settings');
+  const dom = installFakeDom();
+  try {
+    assert.equal(keycapsHtml('<'), '<kbd class="kbd-cap">&lt;</kbd>');
+    const settings = defaultSettings(false);
+    settings.keybinds = { ...settings.keybinds, earth: '<', boulder: '&' };
+    const help = new FakeElement('div');
+    renderPauseHelp(
+      { mode: 'casual', loadout: ['gust', 'earth', 'boulder'] } as never,
+      settings,
+      false,
+      help as unknown as HTMLElement,
+      null,
+    );
+    assert.match(help.innerHTML, /&lt;/);
+    assert.match(help.innerHTML, /&amp;/);
+    assert.ok(!help.innerHTML.includes('<kbd class="kbd-cap"><'), 'raw keybind markup must be escaped');
+    assert.ok(!help.innerHTML.includes('<kbd class="kbd-cap">&</kbd>'), 'raw ampersand keybind must be escaped');
+  } finally {
+    dom.restore();
+  }
+});
+
 test('title re-entry uses the quick fade class after leaving the title screen', async () => {
   const { dom, menu, levelsView } = await openMountains();
   try {

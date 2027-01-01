@@ -3,6 +3,7 @@ import { GEYSER } from '../../sim/config';
 import { geyserEruptEnvelope, type HotSpringGeyser } from '../../sim/hazards';
 import { cloneAsset } from '../assets';
 import { toLen, toX, toY } from '../coords';
+import { activeGarys } from '../mountain-kit';
 import { part, toonRamp } from '../materials';
 import { SNOW_LUMP } from '../models/shared';
 import type { HazardView } from './view';
@@ -223,10 +224,19 @@ export const GEYSER_VIEW: HazardView<HotSpringGeyser> = {
           jetCore.rotation.y = -t * 7.5;
           jetCoreMat.opacity = 0.88 * env;
         }
-        rideCrown.visible = erupting && geyser.ridingGary && sim.gary.alive;
-        if (rideCrown.visible) {
+        const rider = geyser.ridingGary
+          ? activeGarys(sim).reduce((best, g) =>
+              !g.alive
+                ? best
+                : !best || Math.hypot(g.x - geyser.x, g.y - geyser.groundY) < Math.hypot(best.x - geyser.x, best.y - geyser.groundY)
+                  ? g
+                  : best,
+            undefined as typeof sim.gary | undefined)
+          : undefined;
+        rideCrown.visible = erupting && geyser.ridingGary && !!rider;
+        if (rideCrown.visible && rider) {
           const s = 0.92 + 0.18 * Math.sin(t * 28);
-          rideCrown.position.set(toX(sim.gary.x), toY(sim.gary.y) - 0.34, 0);
+          rideCrown.position.set(toX(rider.x), toY(rider.y) - 0.34, 0);
           rideCrown.scale.set(s, s, 1);
         }
 

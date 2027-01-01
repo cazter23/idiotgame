@@ -1,14 +1,12 @@
 import * as THREE from 'three';
-import { audacity } from '../../sim/levels/mt-audacity';
-import { blunder } from '../../sim/levels/mt-blunder';
-import { mirage } from '../../sim/levels/mt-mirage';
-import { sizzle } from '../../sim/levels/mt-sizzle';
 import type { CustomLookDef, LevelVisualTheme } from '../../sim/level';
 import type { Sim } from '../../sim/sim';
 import { BACK_Z, DECOR_BACK_Z, DECOR_FRONT_Z, FRONT_Z, toX, toY } from '../coords';
 import { BiomeMap, biomeInk } from '../biomes';
 import { slopeSinkY } from '../grounding';
 import { part } from '../materials';
+import type { SimXSpan } from '../mountain-presentation';
+import { getActiveMountainPresentations } from '../mountain-views';
 import { seededRng } from '../rng';
 import { resolveTheme } from '../themes';
 import { vignetteClearZones } from '../vignettes';
@@ -265,24 +263,18 @@ export function scatterScenery(
       decor.add(tree);
     }
   }
-  const inBlunderPit = (x: number) =>
-    !!sim.level.blunder &&
-    (
-      (x > blunder.barrel.creek.x1 - 35 && x < blunder.barrel.creek.x2 + 35) ||
-      (x > blunder.bridge.x1 - 50 && x < blunder.bridge.x2 + 50) ||
-      (x > blunder.flume.gapX1 - 35 && x < blunder.flume.gapX2 + 35) ||
-      (x > blunder.lookout.gorgeX1 - 45 && x < blunder.lookout.gorgeX2 + 45)
-    );
-  const inBlunderSetPiece = (x: number) =>
-    !!sim.level.blunder && blunder.clearSpans.some(([x1, x2]) => x >= x1 && x <= x2);
-  const inSizzleSetPiece = (x: number) =>
-    !!sim.level.sizzle && sizzle.clearSpans.some(([x1, x2]) => x >= x1 && x <= x2);
-  const inMirageSetPiece = (x: number) =>
-    !!sim.level.mirage && mirage.clearSpans.some(([x1, x2]) => x >= x1 && x <= x2);
-  const inAudacitySetPiece = (x: number) =>
-    !!sim.level.audacity && audacity.clearSpans.some(({ x1, x2 }) => x >= x1 && x <= x2);
+  const activePresentations = getActiveMountainPresentations(sim);
+  const blockedMountainSpans: SimXSpan[] = [];
+  const clearMountainSpans: SimXSpan[] = [];
+  const propBounds = activePresentations.find((p) => p.sceneryPropBounds)?.sceneryPropBounds;
+  for (const p of activePresentations) {
+    if (p.sceneryBlockedSpans) blockedMountainSpans.push(...p.sceneryBlockedSpans);
+    if (p.sceneryClearSpans) clearMountainSpans.push(...p.sceneryClearSpans);
+  }
+  const inMountainBlocked = (x: number) => blockedMountainSpans.some(({ x1, x2 }) => x > x1 && x < x2);
+  const inMountainClearSpan = (x: number) => clearMountainSpans.some(({ x1, x2 }) => x >= x1 && x <= x2);
   const blocked = (x: number) =>
-    inBlunderPit(x) ||
+    inMountainBlocked(x) ||
     sim.level.ponds.some((p) => x > p.x1 - 30 && x < p.x2 + 30) ||
     sim.level.chasms.some((c) => x > c.x1 - 30 && x < c.x2 + 30) ||
     (sim.level.lavaPits ?? []).some((p) => x > p.x1 - 30 && x < p.x2 + 30) ||
@@ -314,8 +306,8 @@ export function scatterScenery(
     if (inCamp(here) && z > BACK_Z + 2.4) continue;
     // Keep handcrafted signs and vignettes unobstructed in the mid-to-rear background lane.
     if (z > -5.5 && clearZones.some((zone) => Math.abs(here - zone.x) < zone.radius)) continue;
-    // Keep Mt. Blunder, Mt. Sizzle, Mt. Mirage & Mt. Audacity interactive set-pieces clean near the trail while framing the rear hillside.
-    if (z > -3.8 && (inBlunderSetPiece(here) || inSizzleSetPiece(here) || inMirageSetPiece(here) || inAudacitySetPiece(here))) continue;
+    // Keep interactive mountain set-pieces clean near the trail while framing the rear hillside.
+    if (z > -3.8 && inMountainClearSpan(here)) continue;
     // Far back silhouettes skip outlines and shadows (their shadows fall off the back slab edge).
     const farBack = z < -5.2;
     const style: DecorStyle = farBack
@@ -445,7 +437,7 @@ export function scatterScenery(
     let tuft: THREE.Object3D;
     if (sc.exclusiveBackdrop === 'celestial') {
       // Keep indoor Heaven HR Sky Campus marble spotless; only subtle gilded marble pebbles on outdoor ledges.
-      if (audacity.clearSpans.some(({ x1, x2 }) => x >= x1 && x <= x2)) continue;
+      if (inMountainClearSpan(x)) continue;
       tuft = makeFgPebble(0.62 + r() * 0.32, 0xefe7d4, false);
     } else if (sc.snowCoveredProps) {
       if (r() < 0.55 && (front || z < DECOR_FRONT_Z)) tuft = makeSnowDrift(0.42 + r() * 0.36, driftStyle);
@@ -474,12 +466,12 @@ export function scatterScenery(
     clutterDecor.add(tuft);
   }
 
-  if (sim.level.blunder) {
+  if (propBounds) {
     // Tiny chanterelles in leaf litter along the lower trail. Their own seed
     // leaves the placement of rocks and hero props unchanged.
     const patch = seededRng(438);
-    for (let x = startX; x < blunder.lookout.triggerX; x += 150 + patch() * 240) {
-      if (blocked(x) || (x >= blunder.flume.startX && x <= blunder.flume.splashPond.x2)) continue;
+    for (let x = startX; x < propBounds.maxX; x += 150 + patch() * 240) {
+      if (blocked(x) || propBounds.excludeSpans.some(({ x1, x2 }) => x >= x1 && x <= x2)) continue;
       const cluster = makeFgFallenLeaves(1.6, theme, themeOverrides);
       for (const dx of [-0.16, 0, 0.19]) {
         const h = 0.12 + patch() * 0.16;
@@ -507,7 +499,7 @@ export function scatterScenery(
     const scale = 0.26 + r() * 0.22;
     let prop: THREE.Object3D;
     if (sc.exclusiveBackdrop === 'celestial') {
-      if (audacity.clearSpans.some(({ x1, x2 }) => x >= x1 && x <= x2)) continue;
+      if (inMountainClearSpan(x)) continue;
       prop = makeRock(scale, false, fgIdx, 0xede6d6, fgStyle, theme);
     } else if (sc.snowCoveredProps) {
       prop = r() < 0.58 ? makeSnowyRock(scale, fgIdx, fgStyle) : makeSnowDrift(scale * 1.15, fgStyle);
@@ -534,7 +526,7 @@ export function scatterScenery(
     const scale = 0.72 + r() * 0.45;
     let prop: THREE.Object3D;
     if (sc.exclusiveBackdrop === 'celestial') {
-      if (audacity.clearSpans.some(({ x1, x2 }) => x >= x1 && x <= x2)) continue;
+      if (inMountainClearSpan(x)) continue;
       prop = makeFgPebble(scale * 0.85, 0xefe7d4, false);
     } else if (sc.snowCoveredProps) {
       const pick = r();

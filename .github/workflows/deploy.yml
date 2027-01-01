@@ -23,6 +23,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Typecheck (game and tests)
+        run: npm run typecheck
       - name: Tests (never publish a version that fails them)
         run: npm test
       - name: Build

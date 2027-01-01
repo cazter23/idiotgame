@@ -47,6 +47,63 @@ function getStorage(): Storage | null {
   }
 }
 
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+function isLeaderboardEntry(value: unknown): value is StoredLocalCourse['leaderboard'][number] {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const row = value as Record<string, unknown>;
+  return (
+    isFiniteNumber(row.rank) &&
+    typeof row.handle === 'string' &&
+    isFiniteNumber(row.timeMs) &&
+    isFiniteNumber(row.deaths) &&
+    isFiniteNumber(row.achievedAt)
+  );
+}
+
+/** Validate a persisted course record strictly enough that every list/detail operation is crash-free. */
+function hydrateStoredCourse(value: unknown): StoredLocalCourse | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const raw = value as Record<string, unknown>;
+  if (
+    typeof raw.id !== 'string' || raw.id.length === 0 ||
+    typeof raw.shortCode !== 'string' || raw.shortCode.length === 0 ||
+    typeof raw.code !== 'string' || raw.code.length === 0 ||
+    typeof raw.title !== 'string' ||
+    typeof raw.author !== 'string' ||
+    typeof raw.description !== 'string' ||
+    typeof raw.authorId !== 'string' ||
+    typeof raw.theme !== 'string' ||
+    !Array.isArray(raw.loadout) ||
+    raw.loadout.some((p) => typeof p !== 'string') ||
+    typeof raw.lockedLoadout !== 'boolean' ||
+    typeof raw.allowRemix !== 'boolean' ||
+    typeof raw.featured !== 'boolean' ||
+    !isFiniteNumber(raw.lengthPx) ||
+    !isFiniteNumber(raw.itemCount) ||
+    !isFiniteNumber(raw.plays) ||
+    !isFiniteNumber(raw.clears) ||
+    !isFiniteNumber(raw.likes) ||
+    !isFiniteNumber(raw.creatorClearMs) ||
+    !isFiniteNumber(raw.physicsVersion) ||
+    !isFiniteNumber(raw.codecVersion) ||
+    !isFiniteNumber(raw.createdAt) ||
+    !isFiniteNumber(raw.updatedAt)
+  ) {
+    return null;
+  }
+  const course = raw as unknown as StoredLocalCourse;
+  return {
+    ...course,
+    loadout: [...course.loadout],
+    leaderboard: Array.isArray(raw.leaderboard)
+      ? raw.leaderboard.filter(isLeaderboardEntry).map((entry) => ({ ...entry }))
+      : [],
+  };
+}
+
 function readJson<T>(key: string, fallback: T): T {
   const store = getStorage();
   if (!store) return fallback;
@@ -133,23 +190,39 @@ export class LocalCommunityService implements CommunityService {
   private memoryReports: StoredReport[] | null = null;
 
   private loadCourses(): StoredLocalCourse[] {
-    const saved = readJson<unknown>(COURSES_KEY, null);
-    if (Array.isArray(saved) && saved.length > 0) {
-      const valid = saved.filter(
-        (c): c is StoredLocalCourse =>
-          Boolean(c) &&
-          typeof c === 'object' &&
-          typeof (c as StoredLocalCourse).id === 'string' &&
-          typeof (c as StoredLocalCourse).shortCode === 'string' &&
-          typeof (c as StoredLocalCourse).code === 'string',
-      );
-      if (valid.length > 0) {
-        this.memoryCourses = valid.map((c) => ({
-          ...c,
-          leaderboard: Array.isArray(c.leaderboard) ? c.leaderboard : [],
-        }));
-        return this.memoryCourses;
+    const store = getStorage();
+    if (store) {
+      let raw: string | null = null;
+      try {
+        raw = store.getItem(COURSES_KEY);
+      } catch {
+        raw = null;
       }
+      if (raw !== null) {
+        let parsed: unknown;
+        let validJson = false;
+        try {
+          parsed = JSON.parse(raw);
+          validJson = true;
+        } catch {
+          // Corrupt JSON recovers below instead of throwing.
+        }
+        if (validJson && Array.isArray(parsed)) {
+          // An explicit empty array is authoritative (last course deleted), never re-seeded.
+          const hydrated: StoredLocalCourse[] = [];
+          let dropped = false;
+          for (const entry of parsed) {
+            const course = hydrateStoredCourse(entry);
+            if (course) hydrated.push(course);
+            else dropped = true;
+          }
+          this.memoryCourses = hydrated;
+          if (dropped) writeJson(COURSES_KEY, hydrated);
+          return hydrated;
+        }
+      }
+    } else if (this.memoryCourses) {
+      return this.memoryCourses;
     }
     if (this.memoryCourses) return this.memoryCourses;
     const seeded = createSeededLocalCourses();
@@ -181,7 +254,13 @@ export class LocalCommunityService implements CommunityService {
   private loadClears(): StoredClearMap {
     if (getStorage()) {
       const raw = readJson<unknown>(CLEARS_KEY, {});
-      this.memoryClears = !raw || typeof raw !== 'object' || Array.isArray(raw) ? {} : (raw as StoredClearMap);
+      const clean: StoredClearMap = {};
+      if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+        for (const [id, time] of Object.entries(raw)) {
+          if (isFiniteNumber(time)) clean[id] = time;
+        }
+      }
+      this.memoryClears = clean;
       return this.memoryClears;
     }
     if (!this.memoryClears) this.memoryClears = {};
@@ -196,7 +275,13 @@ export class LocalCommunityService implements CommunityService {
   private loadReports(): StoredReport[] {
     if (getStorage()) {
       const raw = readJson<unknown>(REPORTS_KEY, []);
-      this.memoryReports = Array.isArray(raw) ? (raw as StoredReport[]) : [];
+      this.memoryReports = Array.isArray(raw)
+        ? raw.filter((entry): entry is StoredReport => {
+            if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return false;
+            const row = entry as Record<string, unknown>;
+            return typeof row.courseId === 'string' && typeof row.reason === 'string' && isFiniteNumber(row.reportedAt);
+          })
+        : [];
       return this.memoryReports;
     }
     if (!this.memoryReports) this.memoryReports = [];

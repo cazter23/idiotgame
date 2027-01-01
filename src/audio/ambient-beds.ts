@@ -12,184 +12,280 @@ import { AMBIENCE, EFFECTS, WHISTLE } from './config';
  *  5. Animated buzzing bee swarm bed near beehives and chasing swarms.
  */
 export class AmbientBeds {
-  private readonly whistleOsc: OscillatorNode;
-  private readonly whistleHarm: OscillatorNode;
-  private readonly whistleBreathFilter: BiquadFilterNode;
-  private readonly whistleLevel: GainNode;
+  private whistleOsc!: OscillatorNode;
+  private whistleHarm!: OscillatorNode;
+  private whistleBreathFilter!: BiquadFilterNode;
+  private whistleLevel!: GainNode;
 
-  private readonly rumbleLevel: GainNode;
-  private readonly stormHum: OscillatorNode;
-  private readonly stormCrackleFilter: BiquadFilterNode;
-  private readonly stormLevel: GainNode;
-  private readonly windFilter: BiquadFilterNode;
-  private readonly windLevel: GainNode;
-  private readonly beeOscA: OscillatorNode;
-  private readonly beeOscB: OscillatorNode;
-  private readonly beeLevel: GainNode;
-  private readonly waterFilter: BiquadFilterNode;
-  private readonly waterLevel: GainNode;
-  private readonly clothFilter: BiquadFilterNode;
-  private readonly clothLevel: GainNode;
-  private readonly woodFilter: BiquadFilterNode;
-  private readonly woodLevel: GainNode;
-  private readonly avalancheHissFilter: BiquadFilterNode;
-  private readonly avalancheLevel: GainNode;
+  private rumbleLevel!: GainNode;
+  private stormHum!: OscillatorNode;
+  private stormCrackleFilter!: BiquadFilterNode;
+  private stormLevel!: GainNode;
+  private windFilter!: BiquadFilterNode;
+  private windLevel!: GainNode;
+  private beeOscA!: OscillatorNode;
+  private beeOscB!: OscillatorNode;
+  private beeLevel!: GainNode;
+  private waterFilter!: BiquadFilterNode;
+  private waterLevel!: GainNode;
+  private clothFilter!: BiquadFilterNode;
+  private clothLevel!: GainNode;
+  private woodFilter!: BiquadFilterNode;
+  private woodLevel!: GainNode;
+  private avalancheHissFilter!: BiquadFilterNode;
+  private avalancheLevel!: GainNode;
+
+  private active = false;
+  private noiseBuffer: AudioBuffer | null = null;
+  private ownedNodes: AudioNode[] = [];
+  private ownedSources: AudioScheduledSourceNode[] = [];
 
   private lastSparkAt = 0;
   private readonly lastTargets = new Map<AudioParam, number>();
 
-  constructor(private context: AudioContext, output: AudioNode) {
-    const noise = createNoiseBuffer(context, 2.5);
+  constructor(
+    private readonly context: AudioContext,
+    private readonly output: AudioNode,
+  ) {}
+
+  /** Gates the whole DSP graph: builds oscillators/noise on activation and stops/disconnects them when inactive. */
+  setActive(active: boolean) {
+    if (active === this.active) return;
+    if (active) this.build();
+    else this.dispose();
+  }
+
+  /** Silences the beds, stops their sources after a short fade, and releases the graph. */
+  dispose() {
+    if (!this.active) return;
+    const now = this.context.currentTime;
+    const release = 0.04;
+    const levels = this.topLevelGains();
+    for (const level of levels) {
+      const param = level.gain;
+      if (typeof param.cancelAndHoldAtTime === 'function') {
+        param.cancelAndHoldAtTime(now);
+      } else {
+        param.cancelScheduledValues(now);
+        param.setValueAtTime(param.value, now);
+      }
+      param.linearRampToValueAtTime(0, now + release);
+    }
+    const sources = this.ownedSources;
+    const nodes = this.ownedNodes;
+    this.active = false;
+    this.ownedSources = [];
+    this.ownedNodes = [];
+    this.lastTargets.clear();
+    for (const src of sources) {
+      try {
+        src.stop(now + release);
+      } catch {
+        // Already stopped.
+      }
+    }
+    const disconnect = () => {
+      for (const node of nodes) {
+        try {
+          node.disconnect();
+        } catch {
+          // Already disconnected.
+        }
+      }
+    };
+    if (typeof setTimeout === 'function') setTimeout(disconnect, release * 1000 + 20);
+    else disconnect();
+  }
+
+  private topLevelGains(): GainNode[] {
+    return [
+      this.whistleLevel,
+      this.rumbleLevel,
+      this.stormLevel,
+      this.windLevel,
+      this.beeLevel,
+      this.waterLevel,
+      this.clothLevel,
+      this.woodLevel,
+      this.avalancheLevel,
+    ];
+  }
+
+  private node<T extends AudioNode>(node: T): T {
+    this.ownedNodes.push(node);
+    return node;
+  }
+
+  private source<T extends AudioScheduledSourceNode>(source: T): T {
+    this.ownedNodes.push(source);
+    this.ownedSources.push(source);
+    return source;
+  }
+
+  private loopingNoise(buffer: AudioBuffer): AudioBufferSourceNode {
+    const source = this.source(this.context.createBufferSource());
+    source.buffer = buffer;
+    source.loop = true;
+    source.start();
+    return source;
+  }
+
+  private build() {
+    const context = this.context;
+    const noise = (this.noiseBuffer ??= createNoiseBuffer(context, 2.5));
+    this.ownedNodes = [];
+    this.ownedSources = [];
+    this.lastTargets.clear();
 
     // 1. Breathy wooden slide whistle: pure sine + gentle 2nd harmonic + narrow tracked breath noise.
-    const whistleSum = context.createGain();
-    const whistleTone = context.createBiquadFilter();
+    const whistleSum = this.node(context.createGain());
+    const whistleTone = this.node(context.createBiquadFilter());
     whistleTone.type = 'lowpass';
     whistleTone.frequency.value = 2400;
-    this.whistleLevel = context.createGain();
+    this.whistleLevel = this.node(context.createGain());
     this.whistleLevel.gain.value = 0;
 
-    this.whistleOsc = context.createOscillator();
+    this.whistleOsc = this.source(context.createOscillator());
     this.whistleOsc.type = 'sine';
     this.whistleOsc.frequency.value = WHISTLE.pitch[0];
     this.whistleOsc.connect(whistleSum);
 
-    this.whistleHarm = context.createOscillator();
+    this.whistleHarm = this.source(context.createOscillator());
     this.whistleHarm.type = 'sine';
     this.whistleHarm.frequency.value = WHISTLE.pitch[0] * 2;
-    const harmGain = context.createGain();
+    const harmGain = this.node(context.createGain());
     harmGain.gain.value = WHISTLE.harmonic2Ratio;
     this.whistleHarm.connect(harmGain).connect(whistleSum);
 
-    const whistleNoise = loopingNoise(context, noise);
-    this.whistleBreathFilter = context.createBiquadFilter();
+    const whistleNoise = this.loopingNoise(noise);
+    this.whistleBreathFilter = this.node(context.createBiquadFilter());
     this.whistleBreathFilter.type = 'bandpass';
     this.whistleBreathFilter.frequency.value = WHISTLE.pitch[0] * 1.6;
     this.whistleBreathFilter.Q.value = 4.5;
-    const breathGain = context.createGain();
+    const breathGain = this.node(context.createGain());
     breathGain.gain.value = WHISTLE.breathRatio;
     whistleNoise.connect(this.whistleBreathFilter).connect(breathGain).connect(whistleSum);
 
-    whistleSum.connect(whistleTone).connect(this.whistleLevel).connect(output);
+    whistleSum.connect(whistleTone).connect(this.whistleLevel).connect(this.output);
     this.whistleOsc.start();
     this.whistleHarm.start();
 
     // 2. Rolling boulder low rumble.
-    const rumbleNoise = loopingNoise(context, noise);
-    const rumbleFilter = context.createBiquadFilter();
+    const rumbleNoise = this.loopingNoise(noise);
+    const rumbleFilter = this.node(context.createBiquadFilter());
     rumbleFilter.type = 'lowpass';
     rumbleFilter.frequency.value = 118;
     rumbleFilter.Q.value = 1.4;
-    this.rumbleLevel = context.createGain();
+    this.rumbleLevel = this.node(context.createGain());
     this.rumbleLevel.gain.value = 0;
-    rumbleNoise.connect(rumbleFilter).connect(this.rumbleLevel).connect(output);
+    rumbleNoise.connect(rumbleFilter).connect(this.rumbleLevel).connect(this.output);
 
     // 3. Storm cloud electric static fizz & rising hum.
-    const stormSum = context.createGain();
-    const stormNoise = loopingNoise(context, noise);
-    this.stormCrackleFilter = context.createBiquadFilter();
+    const stormSum = this.node(context.createGain());
+    const stormNoise = this.loopingNoise(noise);
+    this.stormCrackleFilter = this.node(context.createBiquadFilter());
     this.stormCrackleFilter.type = 'bandpass';
     this.stormCrackleFilter.frequency.value = 2600;
     this.stormCrackleFilter.Q.value = 2.4;
     stormNoise.connect(this.stormCrackleFilter).connect(stormSum);
 
-    this.stormHum = context.createOscillator();
+    this.stormHum = this.source(context.createOscillator());
     this.stormHum.type = 'sawtooth';
     this.stormHum.frequency.value = 110;
-    const humFilter = context.createBiquadFilter();
+    const humFilter = this.node(context.createBiquadFilter());
     humFilter.type = 'lowpass';
     humFilter.frequency.value = 340;
-    const humGain = context.createGain();
+    const humGain = this.node(context.createGain());
     humGain.gain.value = 0.22;
     this.stormHum.connect(humFilter).connect(humGain).connect(stormSum);
     this.stormHum.start();
 
-    this.stormLevel = context.createGain();
+    this.stormLevel = this.node(context.createGain());
     this.stormLevel.gain.value = 0;
-    stormSum.connect(this.stormLevel).connect(output);
+    stormSum.connect(this.stormLevel).connect(this.output);
 
     // 4. Gentle high-altitude mountain breeze.
-    const windNoise = loopingNoise(context, noise);
-    this.windFilter = context.createBiquadFilter();
+    const windNoise = this.loopingNoise(noise);
+    this.windFilter = this.node(context.createBiquadFilter());
     this.windFilter.type = 'bandpass';
     this.windFilter.frequency.value = 540;
     this.windFilter.Q.value = 1.6;
-    this.windLevel = context.createGain();
+    this.windLevel = this.node(context.createGain());
     this.windLevel.gain.value = 0;
-    windNoise.connect(this.windFilter).connect(this.windLevel).connect(output);
+    windNoise.connect(this.windFilter).connect(this.windLevel).connect(this.output);
 
     // 5. Detuned dual-sawtooth cartoon bee swarm buzz through a warm bandpass filter.
-    const beeFilter = context.createBiquadFilter();
+    const beeFilter = this.node(context.createBiquadFilter());
     beeFilter.type = 'bandpass';
     beeFilter.frequency.value = 640;
     beeFilter.Q.value = 1.7;
-    this.beeLevel = context.createGain();
+    this.beeLevel = this.node(context.createGain());
     this.beeLevel.gain.value = 0;
 
-    this.beeOscA = context.createOscillator();
+    this.beeOscA = this.source(context.createOscillator());
     this.beeOscA.type = 'sawtooth';
     this.beeOscA.frequency.value = 185;
-    this.beeOscB = context.createOscillator();
+    this.beeOscB = this.source(context.createOscillator());
     this.beeOscB.type = 'sawtooth';
     this.beeOscB.frequency.value = 202;
     this.beeOscA.connect(beeFilter);
     this.beeOscB.connect(beeFilter);
-    beeFilter.connect(this.beeLevel).connect(output);
+    beeFilter.connect(this.beeLevel).connect(this.output);
     this.beeOscA.start();
     this.beeOscB.start();
 
     // 6. Gentle creek/waterfall bed driven by proximity to ponds and midground waterfalls.
-    const waterNoise = loopingNoise(context, noise);
-    this.waterFilter = context.createBiquadFilter();
+    const waterNoise = this.loopingNoise(noise);
+    this.waterFilter = this.node(context.createBiquadFilter());
     this.waterFilter.type = 'bandpass';
     this.waterFilter.frequency.value = 760;
     this.waterFilter.Q.value = 0.9;
-    this.waterLevel = context.createGain();
+    this.waterLevel = this.node(context.createGain());
     this.waterLevel.gain.value = 0;
-    waterNoise.connect(this.waterFilter).connect(this.waterLevel).connect(output);
+    waterNoise.connect(this.waterFilter).connect(this.waterLevel).connect(this.output);
 
     // 7. Flapping prayer-flag cloth + low wooden creak near windy summit ridges.
-    const clothNoise = loopingNoise(context, noise);
-    this.clothFilter = context.createBiquadFilter();
+    const clothNoise = this.loopingNoise(noise);
+    this.clothFilter = this.node(context.createBiquadFilter());
     this.clothFilter.type = 'bandpass';
     this.clothFilter.frequency.value = 1120;
     this.clothFilter.Q.value = 0.7;
-    this.clothLevel = context.createGain();
+    this.clothLevel = this.node(context.createGain());
     this.clothLevel.gain.value = 0;
-    clothNoise.connect(this.clothFilter).connect(this.clothLevel).connect(output);
+    clothNoise.connect(this.clothFilter).connect(this.clothLevel).connect(this.output);
 
-    const creakNoise = loopingNoise(context, noise);
-    this.woodFilter = context.createBiquadFilter();
+    const creakNoise = this.loopingNoise(noise);
+    this.woodFilter = this.node(context.createBiquadFilter());
     this.woodFilter.type = 'bandpass';
     this.woodFilter.frequency.value = 190;
     this.woodFilter.Q.value = 3.2;
-    this.woodLevel = context.createGain();
+    this.woodLevel = this.node(context.createGain());
     this.woodLevel.gain.value = 0;
-    creakNoise.connect(this.woodFilter).connect(this.woodLevel).connect(output);
+    creakNoise.connect(this.woodFilter).connect(this.woodLevel).connect(this.output);
 
     // 8. Continuous layered avalanche roar (deep sub-rumble + rushing snow hiss) during telegraph & chase.
-    const avSum = context.createGain();
-    const avSubNoise = loopingNoise(context, noise);
-    const avSubFilter = context.createBiquadFilter();
+    const avSum = this.node(context.createGain());
+    const avSubNoise = this.loopingNoise(noise);
+    const avSubFilter = this.node(context.createBiquadFilter());
     avSubFilter.type = 'lowpass';
     avSubFilter.frequency.value = 96;
     avSubFilter.Q.value = 1.2;
-    const avSubGain = context.createGain();
+    const avSubGain = this.node(context.createGain());
     avSubGain.gain.value = 0.85;
     avSubNoise.connect(avSubFilter).connect(avSubGain).connect(avSum);
 
-    const avHissNoise = loopingNoise(context, noise);
-    this.avalancheHissFilter = context.createBiquadFilter();
+    const avHissNoise = this.loopingNoise(noise);
+    this.avalancheHissFilter = this.node(context.createBiquadFilter());
     this.avalancheHissFilter.type = 'bandpass';
     this.avalancheHissFilter.frequency.value = 820;
     this.avalancheHissFilter.Q.value = 0.65;
-    const avHissGain = context.createGain();
+    const avHissGain = this.node(context.createGain());
     avHissGain.gain.value = 0.42;
     avHissNoise.connect(this.avalancheHissFilter).connect(avHissGain).connect(avSum);
 
-    this.avalancheLevel = context.createGain();
+    this.avalancheLevel = this.node(context.createGain());
     this.avalancheLevel.gain.value = 0;
-    avSum.connect(this.avalancheLevel).connect(output);
+    avSum.connect(this.avalancheLevel).connect(this.output);
 
     for (const gain of [
       this.whistleLevel.gain,
@@ -204,6 +300,7 @@ export class AmbientBeds {
     ]) {
       this.lastTargets.set(gain, 0);
     }
+    this.active = true;
   }
 
   private setTarget(param: AudioParam, target: number, now: number, timeConstant: number, eps: number) {
@@ -214,6 +311,7 @@ export class AmbientBeds {
   }
 
   silence() {
+    if (!this.active) return;
     const now = this.context.currentTime;
     this.whistleLevel.gain.setTargetAtTime(0, now, 0.015);
     this.rumbleLevel.gain.setTargetAtTime(0, now, 0.02);
@@ -236,6 +334,7 @@ export class AmbientBeds {
   }
 
   update(sim: Sim) {
+    if (!this.active) return;
     const now = this.context.currentTime;
 
     // Slide whistle + rolling boulder rumble + storm + beehive buzz in one pass over hazards.
@@ -436,14 +535,6 @@ function createNoiseBuffer(context: AudioContext, seconds: number): AudioBuffer 
     data[i] = Math.max(-1, Math.min(1, (b0 + b1) * 0.8));
   }
   return buffer;
-}
-
-function loopingNoise(context: AudioContext, buffer: AudioBuffer): AudioBufferSourceNode {
-  const source = context.createBufferSource();
-  source.buffer = buffer;
-  source.loop = true;
-  source.start();
-  return source;
 }
 
 function unit(value: number) {

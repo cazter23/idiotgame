@@ -24,8 +24,8 @@ Saved notes for upcoming progression, powers, mountains, and modes.
 ---
 
 ## 2. Level Creator ("Heaven HR Field Architect" — Shipped, Ongoing Polish)
-- **Shipped:** Full 2.5D terrain sculptor, 41+ placeable hazards/structures/zones/props/checkpoints/trigger pads, freeform 6-color palette + non-campaign materials/sky FX/weathers/backdrops, 8 Mood Presets + Randomize Look, Built-in & Custom Prefabs, Course Rules (gravity, speed, Faith, wind, Iron Gary, allowed powers), custom story brief/epilogue/Gary quotes, instant playtest, clear-check verification, and compact `KGA2_` share codes + Community Browser.
-- **Next customization upgrades:** Multi-target Trigger Wiring (1 pad → many targets, delay/invert/toggle modes, trigger zones), more generous limits (`maxItems` / `maxNodes`), custom Sky/Surface/Gravity zones (including the Night Shift Gravity Tide toggle once wired), visual "Simple vs. Advanced" inspector modes so power-users can go wild without overwhelming newcomers.
+- **Shipped:** Full 2.5D terrain sculptor, 41+ placeable hazards/structures/zones/props/checkpoints/trigger pads, freeform 6-color palette + non-campaign materials/sky FX/weathers/backdrops, 9 Mood Presets + Randomize Look, Built-in & Custom Prefabs, multi-target Trigger Wiring (1 pad → many targets with optional delay), raised limits (`maxItems` 140 / `softMaxItems` 90, `maxNodes` 140), Course Rules (gravity, speed, Faith, wind, Iron Gary, allowed powers), custom story brief/epilogue/Gary quotes, instant playtest, clear-check verification, and compact `KGA2_` share codes + Community Browser.
+- **Next customization upgrades:** Trigger zones and invert/toggle trigger modes, custom Sky/Surface/Gravity zones (including the Night Shift Gravity Tide toggle once wired), visual "Simple vs. Advanced" inspector modes so power-users can go wild without overwhelming newcomers.
 
 ---
 

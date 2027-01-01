@@ -5,7 +5,8 @@ import { powerOwner, type PlayerSlot } from '../sim/coop';
 import type { BuiltInModeId, SimModeId } from '../sim/game-mode';
 import type { PowerKind } from '../sim/powers';
 import type { Sim } from '../sim/sim';
-import { actorFriendHints, actorPowerHints, type CoopInputConfig } from './coop-input';
+import { actorFriendHints, actorPowerHints, type CoopInputConfig, type CoopLaunchSetup, type LocalMpMode } from './coop-input';
+import type { LevelLoadingLocalMp } from './level-loading';
 import { loadoutSpotPowers } from './power-meta';
 import {
   auditorShiftChangeHtml,
@@ -16,6 +17,146 @@ import {
   friendVerdictHtml,
 } from './run-summary/coop-report';
 import type { GameSettings } from './settings';
+import { escapeHtml } from './run-summary/helpers';
+
+export interface LocalMpLoadingMeta {
+  readonly kind: LevelLoadingLocalMp['kind'];
+  readonly quoteLabel: string;
+  readonly quoteText: string;
+  readonly loadLines: readonly string[];
+  detailLabel(setup: CoopLaunchSetup): string;
+}
+
+export interface LocalMpModeDescriptor {
+  readonly id: LocalMpMode;
+  readonly label: string;
+  readonly subtitle: string;
+  readonly tagline: string;
+  readonly badge: string;
+  readonly startButtonLabel: string;
+  readonly brief: string;
+  readonly isPvp: boolean;
+  readonly loading: LocalMpLoadingMeta;
+}
+
+/** Single source of truth for local 2-player mode metadata shared by Lobby, Pause, and Loading cards. */
+export const LOCAL_MP_MODES: readonly LocalMpModeDescriptor[] = [
+  {
+    id: 'coop',
+    label: 'Committee of Gods',
+    subtitle: 'Co-op · Save Gary together',
+    tagline: 'two gods? i must be important',
+    badge: 'Co-op',
+    startButtonLabel: 'Start Co-Op Climb',
+    brief: 'Two junior gods. One climber who thinks bears are for hugging. Keep him alive together.',
+    isPvp: false,
+    loading: {
+      kind: 'committee',
+      quoteLabel: 'HEAVEN HR:',
+      quoteText: 'two junior gods, one doomed mortal. please sign the joint liability waiver.',
+      loadLines: [
+        'Assigning dual halos…',
+        'Filing joint custody waiver…',
+        'Briefing co-op gods…',
+      ],
+      detailLabel: (setup) => (setup.coop?.ruleset === 'split' ? 'Split Powers' : 'Shared Custody'),
+    },
+  },
+  {
+    id: 'auditor',
+    label: "The Auditor's Shift",
+    subtitle: '1v1 · Save vs. sabotage',
+    tagline: 'i ate the paperwork',
+    badge: '1v1 Sabotage',
+    startButtonLabel: "Start Auditor's Shift",
+    brief: 'Sabotage Gary on their watch. Trade jobs after round one. Fewest deaths as Guardian wins.',
+    isPvp: true,
+    loading: {
+      kind: 'auditor',
+      quoteLabel: 'AUDIT DIVISION:',
+      quoteText: 'form 27b is stamped and the cardboard hug signs are freshly taped.',
+      loadLines: [
+        'Printing Form 27B…',
+        'Taping cardboard hug signs…',
+        'Calibrating Audit Budget…',
+      ],
+      detailLabel: (setup) =>
+        setup.auditorShift?.shiftLength === 'quick' ? 'Quick Shift · 2 Rounds' : 'Full Mountain · 2 Rounds',
+    },
+  },
+  {
+    id: 'friend',
+    label: 'Keep Your Friend Alive',
+    subtitle: '1v1 · One of you plays Gary',
+    tagline: 'i get to be me!',
+    badge: '1v1 Chaos',
+    startButtonLabel: 'Start Friend Shift',
+    brief: 'As Gary, dive into trouble. As Guardian, keep him alive. Swap jobs after round one.',
+    isPvp: true,
+    loading: {
+      kind: 'friend',
+      quoteLabel: 'PLAYABLE GARY:',
+      quoteText: 'i promise i will run straight at the first bear i see.',
+      loadLines: [
+        'Lacing sabotage boots…',
+        'Warming up hug lunge…',
+        'Checking Guardian reflexes…',
+      ],
+      detailLabel: (setup) =>
+        setup.friendMode?.shiftLength === 'quick' ? 'Quick Shift · 2 Rounds' : 'Full Mountain · 2 Rounds',
+    },
+  },
+  {
+    id: 'doubleBooking',
+    label: 'Double Booking',
+    subtitle: 'Race · Two Garys, one summit',
+    tagline: 'he looks just like me!',
+    badge: '1v1 Race',
+    startButtonLabel: 'Start Double Booking',
+    brief: 'First Gary to the finish wins. You each get your own Faith, but powers hit both Garys.',
+    isPvp: false,
+    loading: {
+      kind: 'double-booking',
+      quoteLabel: 'GARY & GARY:',
+      quoteText: 'clerical error approved. two mortals booked on the exact same slope.',
+      loadLines: [
+        'Issuing second beanie…',
+        'Assigning dual halos…',
+        'Separating Faith bars…',
+      ],
+      detailLabel: (setup) =>
+        setup.doubleBooking?.shiftLength === 'quick' ? 'Quick Shift · 1v1 Race' : 'Full Mountain · 1v1 Race',
+    },
+  },
+];
+
+const localMpModesById = new Map<LocalMpMode, LocalMpModeDescriptor>(
+  LOCAL_MP_MODES.map((entry) => [entry.id, entry]),
+);
+
+export function getLocalMpModeDescriptor(id: LocalMpMode): LocalMpModeDescriptor {
+  return localMpModesById.get(id) ?? LOCAL_MP_MODES[0];
+}
+
+export function resolveLocalMpModeId(setup: CoopLaunchSetup): LocalMpMode {
+  if (setup.auditorShift) return 'auditor';
+  if (setup.friendMode) return 'friend';
+  if (setup.doubleBooking) return 'doubleBooking';
+  if (setup.modeId && localMpModesById.has(setup.modeId as LocalMpMode)) return setup.modeId as LocalMpMode;
+  return 'coop';
+}
+
+export function buildLocalMpLoading(setup: CoopLaunchSetup): LevelLoadingLocalMp {
+  const desc = getLocalMpModeDescriptor(resolveLocalMpModeId(setup));
+  return {
+    kind: desc.loading.kind,
+    modeLabel: desc.label,
+    detailLabel: desc.loading.detailLabel(setup),
+    quoteLabel: desc.loading.quoteLabel,
+    quoteText: desc.loading.quoteText,
+    loadLines: desc.loading.loadLines,
+  };
+}
 
 export interface PauseCapabilities {
   restartLabel: string;
@@ -68,7 +209,7 @@ export interface ModeUiPolicy {
 }
 
 const chip = (label: string, key: string) =>
-  `<span class="pause-mp-item"><b>${label}</b> <kbd class="kbd-cap">${key}</kbd></span>`;
+  `<span class="pause-mp-item"><b>${escapeHtml(label)}</b> <kbd class="kbd-cap">${escapeHtml(key)}</kbd></span>`;
 
 type ControlRow = { label: string; tone: string; keys: string };
 
@@ -91,7 +232,7 @@ function renderControlCard(
     });
     return (
       `<div class="pause-mp-row">` +
-      `<span class="pause-mp-badge ${tone}">${label}</span>` +
+      `<span class="pause-mp-badge ${escapeHtml(tone)}">${escapeHtml(label)}</span>` +
       `<span class="pause-mp-keys">${keys}</span>` +
       `</div>`
     );

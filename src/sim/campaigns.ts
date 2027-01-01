@@ -29,6 +29,14 @@ export const DAY_SHIFT_CAMPAIGN: CampaignDef = {
 
 export const CAMPAIGNS: readonly CampaignDef[] = [DAY_SHIFT_CAMPAIGN];
 
+const DAY_SHIFT_LEVEL_ID_SET: ReadonlySet<string> = new Set(DAY_SHIFT_CAMPAIGN.levelIds);
+
+/** Scope an explicit level-ID list to Day Shift peaks (or return all Day Shift peaks when omitted). */
+export function scopeToDayShift(levelIds?: readonly string[]): readonly string[] {
+  if (levelIds === undefined) return DAY_SHIFT_CAMPAIGN.levelIds;
+  return levelIds.filter((id) => DAY_SHIFT_LEVEL_ID_SET.has(id));
+}
+
 export function getCampaign(id: CampaignId, campaigns: readonly CampaignDef[] = CAMPAIGNS): CampaignDef | undefined {
   return campaigns.find((campaign) => campaign.id === id);
 }

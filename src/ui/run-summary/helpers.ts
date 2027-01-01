@@ -17,6 +17,9 @@ import {
   type SprintRecordsByLevel,
 } from '../run-records';
 import { loadoutMeta } from '../power-meta';
+import { escapeHtml } from '../html';
+
+export { escapeHtml };
 
 export const BESTS_KEY = 'keep-gary-alive:run-records';
 
@@ -180,15 +183,6 @@ export function splitDeltaCell(deltaMs: number | null, gold: boolean): string {
 
 export function formatSegmentTime(ms: number): string {
   return `${(Math.max(0, ms) / 1000).toFixed(2)} s`;
-}
-
-export function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
 }
 
 export function sprintMedalBar(medal: SprintMedal | null, nextMedal: SprintMedal | null) {

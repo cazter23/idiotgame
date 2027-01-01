@@ -29,6 +29,7 @@ export interface PublishFlowContext {
   readonly destroyed: boolean;
   readonly mode: EditorMode;
   readonly doc: CustomLevelDoc;
+  docRevision?(): number;
   setDoc(doc: CustomLevelDoc): void;
   readonly issues: readonly ValidationIssue[];
   readonly store: BlueprintStore;
@@ -168,24 +169,33 @@ export class PublishFlow {
     this.ctx.setBlueprints(this.ctx.store.list());
     this.ctx.history.markSaved(this.ctx.doc);
     this.ctx.autosaveCurrent();
-    const code = encodeCustomLevel(this.ctx.doc);
+    const publishedDoc = this.ctx.doc;
+    const publishedDocId = publishedDoc.id;
+    const publishedRevision = this.ctx.docRevision?.();
+    const code = encodeCustomLevel(publishedDoc);
     const published = await getCommunityService().publishCourse({
       existingId: saveRes.value.publishedCourseId,
-      title: this.ctx.doc.name,
+      title: publishedDoc.name,
       author: handle,
       description: opts.description,
       code,
-      theme: this.ctx.doc.theme,
-      loadout: [...this.ctx.doc.loadout],
-      lockedLoadout: Boolean(this.ctx.doc.lockedLoadout),
-      lengthPx: Math.round(this.ctx.doc.summitX),
-      itemCount: this.ctx.doc.items.length,
+      theme: publishedDoc.theme,
+      loadout: [...publishedDoc.loadout],
+      lockedLoadout: Boolean(publishedDoc.lockedLoadout),
+      lengthPx: Math.round(publishedDoc.summitX),
+      itemCount: publishedDoc.items.length,
       allowRemix: opts.allowRemix,
       creatorClearMs,
       physicsVersion: COMMUNITY_PHYSICS_VERSION,
       codecVersion: COMMUNITY_CODEC_VERSION,
     });
-    const markRes = this.ctx.store.markPublished(this.ctx.doc.id, published.id, published.shortCode);
+    const docChangedDuringPublish =
+      this.ctx.destroyed ||
+      this.ctx.doc.id !== publishedDocId ||
+      this.ctx.doc !== publishedDoc ||
+      (publishedRevision !== undefined && this.ctx.docRevision?.() !== publishedRevision);
+    if (docChangedDuringPublish) return published;
+    const markRes = this.ctx.store.markPublished(publishedDocId, published.id, published.shortCode);
     if (!markRes.ok) {
       this.ctx.setStorageAvailable(markRes.error.storageAvailable);
       this.ctx.showToast(`Published as #${published.shortCode}, but local publish link could not be saved.`);

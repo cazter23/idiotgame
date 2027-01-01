@@ -3,9 +3,15 @@ import type { BlunderRun } from './blunder';
 import type { MirageRun } from './mirage';
 import {
   getMountainDirectors,
+  resolveAvalancheBehavior,
+  resolvePuntTargetSpans,
+  resolveTrialPhysics,
+  type AvalancheBehavior,
   type MountainDirector,
   type MountainDirectorKey,
+  type PuntTargetSpan,
   type SummitClimaxConfig,
+  type TrialPhysicsConfig,
 } from './mountains';
 import type { SizzleRun } from './sizzle';
 import type { SunnyRun } from './sunny';
@@ -31,13 +37,12 @@ import { Terrain } from './terrain';
 import { Gary, type DeathKind } from './gary';
 import {
   HAZARD_TYPES,
-  RollingBoulder,
-  StarlightDome,
   skyRock,
   type Ctx,
   type Hazard,
   type LostItem,
   type RagdollLaunch,
+  type RollingBoulder,
   type Spawner,
 } from './hazards';
 import { hasBonusModifier } from './modifiers';
@@ -191,7 +196,7 @@ export class Sim implements Ctx {
   /** Active composable world rules for this mountain. */
   readonly worldRules: readonly WorldRuleInstance[];
   /** Active mountain set-piece directors in deterministic tick order. */
-  readonly directors: readonly MountainDirector[];
+  readonly directors: readonly MountainDirector[] = [];
   /** Active directors by registry key, backing `getDirector` and the typed convenience getters. */
   private readonly directorByKey = new Map<MountainDirectorKey, MountainDirector>();
   get sunny(): SunnyRun | undefined { return this.getDirector<SunnyRun>('sunny'); }
@@ -204,6 +209,21 @@ export class Sim implements Ctx {
   /** The active director registered under `key`, if any. */
   getDirector<T extends MountainDirector = MountainDirector>(key: MountainDirectorKey): T | undefined {
     return this.directorByKey.get(key) as T | undefined;
+  }
+
+  /** Resolved avalanche flow behavior from active mountain directors (defaults to classic 'burial'). */
+  get avalancheBehavior(): AvalancheBehavior | undefined {
+    return resolveAvalancheBehavior(this.level, this.directors);
+  }
+
+  /** Drop/void spans exposed by active mountain directors for eviction-aiming hazards (e.g. HallMonitor). */
+  puntTargetSpans(): readonly PuntTargetSpan[] {
+    return resolvePuntTargetSpans(this.level, this.directors);
+  }
+
+  /** Resolved ski-trial locomotion overrides from active mountain directors, if any. */
+  get trialPhysics(): TrialPhysicsConfig | undefined {
+    return resolveTrialPhysics(this.level, this.directors);
   }
 
   /** Active summit climax timings: the first director that owns them, falling back to the generic defaults. */
@@ -235,8 +255,9 @@ export class Sim implements Ctx {
   readonly requisitionPool: readonly PowerKind[];
   readonly mode: GameMode;
   readonly modeDriver: GameModeDriver;
+  readonly capabilities: Readonly<ModeCapabilities>;
   get modeId(): SimModeId { return this.modeDriver.id; }
-  get modeCapabilities(): Readonly<ModeCapabilities> { return this.modeDriver.capabilities; }
+  get modeCapabilities(): Readonly<ModeCapabilities> { return this.capabilities; }
   get coop(): CoopConfig | undefined { return this.modeDriver.coop; }
   private readonly soloCoopStats = createCoopStats();
   get coopStats(): CoopStats { return this.modeDriver.coopStats ?? this.soloCoopStats; }
@@ -340,8 +361,8 @@ export class Sim implements Ctx {
     lastClutchAtByActor: { 1: -1e9, 2: -1e9 },
   };
   private readonly synCtx: SynergyContext;
-  /** Where the thing that killed him was (to throw the ragdoll away from it). */
-  private killerAt: Pt | null = null;
+  /** Where the thing that killed each Gary was (to throw each ragdoll away from it). */
+  private killerAtBySlot: Record<PlayerSlot, Pt | null> = { 1: null, 2: null };
   private readonly summitAct: SummitPerformance = {
     autoJumpAt: null, nearMissAt: null, airAt: null, landedAt: null, landedFrom: null,
     touchAt: -Infinity, power: null, powerAt: -Infinity, direction: 1, boopPower: null, bonkAt: -Infinity, bonkX: 0,
@@ -385,8 +406,8 @@ export class Sim implements Ctx {
   private afterStepQueue: (() => void)[] = [];
   /** Where each moving body was just before the latest physics step (see poseBetweenTicks). */
   private previousPose = new WeakMap<Matter.Body, { x: number; y: number; angle: number }>();
-  /** Cached active StarlightDomes so tick() avoids scanning all hazards when none exist. */
-  private starlightDomes: StarlightDome[] = [];
+  /** Cached active spatial-field hazards (e.g. StarlightDomes) so tick() avoids scanning all hazards when none exist. */
+  private fieldHazards: Hazard[] = [];
 
   /** Random numbers for everything in the sim, from a seed (pass one to get the exact same run every time). */
   readonly random: () => number;
@@ -425,11 +446,23 @@ export class Sim implements Ctx {
     // The legacy traversal format can be combined with a local mode by direct Sim callers.
     this.sprintRun = this.modeDriver instanceof SprintModeDriver ? this.modeDriver
       : this.mode === 'sprint' ? new SprintModeDriver(modeHost, this.level, MODE_CAPABILITIES.sprint) : undefined;
+    this.capabilities =
+      this.sprintRun && this.sprintRun !== this.modeDriver
+        ? {
+            ...this.modeDriver.capabilities,
+            zealEnabled: MODE_CAPABILITIES.sprint.zealEnabled,
+            instantRespawn: MODE_CAPABILITIES.sprint.instantRespawn,
+            deterministicDefaultSeed: MODE_CAPABILITIES.sprint.deterministicDefaultSeed,
+            sprintNoticeFactor: MODE_CAPABILITIES.sprint.sprintNoticeFactor,
+            inStrideMiracles: MODE_CAPABILITIES.sprint.inStrideMiracles,
+            quickRetryAllowed: MODE_CAPABILITIES.sprint.quickRetryAllowed,
+          }
+        : this.modeDriver.capabilities;
     this.sprintSplits = this.sprintRun?.sprintSplits ?? [];
     this.sprintSplitTimes = this.sprintRun?.sprintSplitTimes ?? [];
     this.sprintSegmentTimes = this.sprintRun?.sprintSegmentTimes ?? [];
     this.ghostSamples = this.sprintRun?.ghostSamples ?? [];
-    const seed = opts.seed ?? (this.mode === 'sprint' ? this.level.sprint?.seed ?? 1337 : Math.floor(Math.random() * 2 ** 32));
+    const seed = opts.seed ?? (this.capabilities.deterministicDefaultSeed ? this.level.sprint?.seed ?? 1337 : Math.floor(Math.random() * 2 ** 32));
     this.seed = seed;
     this.random = mulberry32(seed);
     this.chatter = mulberry32(seed ^ 0x2c1b3c6d);
@@ -468,7 +501,7 @@ export class Sim implements Ctx {
 
     for (const type of HAZARD_TYPES) this.hazards.push(...(type.fromLevel?.(this, this.level) ?? []));
     for (const h of this.hazards) {
-      if (h instanceof StarlightDome) this.starlightDomes.push(h);
+      if (h.applyFieldForce) this.fieldHazards.push(h);
     }
     for (const type of HAZARD_TYPES) this.spawners.push(...(type.spawnersFromLevel?.(this, this.level) ?? []));
 
@@ -525,6 +558,7 @@ export class Sim implements Ctx {
       world: self.world,
       level: self.level,
       mode: self.mode,
+      capabilities: self.capabilities,
       modifiers: self.modifiers,
       get coop() { return self.coop; },
       get gary() { return self.gary; },
@@ -765,14 +799,14 @@ export class Sim implements Ctx {
 
   /** Practical Sunset Sprint mode with checkpoints (Iron Gary off). */
   get sprintPractice(): boolean {
-    return this.mode === 'sprint' && !this.modifiers.ironGary;
+    return Boolean(this.sprintRun) && !this.modifiers.ironGary;
   }
 
   /** Un-modified Official (One Life) Sunset Sprint run eligible for Medals and Official Sprint PBs. */
   get officialSprint(): boolean {
     return (
-      this.mode === 'sprint' &&
-      this.modeCapabilities.allowsSoloRecords &&
+      Boolean(this.sprintRun) &&
+      this.capabilities.allowsSoloRecords &&
       Boolean(this.modifiers.ironGary) &&
       !hasBonusModifier(this.modifiers)
     );
@@ -849,7 +883,7 @@ export class Sim implements Ctx {
 
   /** Sunset Sprint flow momentum, 0..1. */
   boostZeal(amount: number) {
-    if (this.mode !== 'sprint' || this.won) return;
+    if (!this.capabilities.zealEnabled || this.won) return;
     this.gary.boostZeal(amount);
     this.peakZeal = Math.max(this.peakZeal, this.gary.zeal);
   }
@@ -904,7 +938,7 @@ export class Sim implements Ctx {
       owner?.releaseTrap?.('respawn', this.now);
       g.clearTrap();
     }
-    this.killerAt = g.target ? g.target.lurePoint() : null;
+    this.killerAtBySlot[1] = g.target ? g.target.lurePoint() : null;
     if (cause.endsWith('(That was you.)')) this.friendlyFireDeaths++;
     const finalCause = (typeof outcome === 'object' ? outcome.finalCause : undefined) ?? cause;
     g.kill(this.now, finalCause, kind);
@@ -943,8 +977,9 @@ export class Sim implements Ctx {
         resolveAuditorCrosswind(sim.synCtx, sim.now, x, y, dx, dy, strength, actor);
         for (const director of sim.directors) director.gust(x, y, dx, dy, strength);
       },
-      get killerAt() { return sim.killerAt; },
-      set killerAt(value) { sim.killerAt = value; },
+      get killerAt() { return sim.killerAtBySlot[1]; },
+      set killerAt(value) { sim.killerAtBySlot[1] = value; },
+      setKillerAt(slot, pt) { sim.killerAtBySlot[slot] = pt; },
       get summitGroundY() { return sim.summitGroundY; },
       set summitGroundY(value) { sim.summitGroundY = value; },
       withGary: (gary, fn) => sim.withDispatchGary(gary, fn),
@@ -1028,7 +1063,7 @@ export class Sim implements Ctx {
 
   addHazard(h: Hazard) {
     this.hazards.push(h);
-    if (h instanceof StarlightDome) this.starlightDomes.push(h);
+    if (h.applyFieldForce) this.fieldHazards.push(h);
   }
 
   private compactHazards() {
@@ -1041,8 +1076,8 @@ export class Sim implements Ctx {
     }
     if (!removedAny) return;
     this.hazards = this.hazards.filter((h) => !h.removed);
-    if (this.starlightDomes.length > 0) {
-      this.starlightDomes = this.starlightDomes.filter((d) => !d.removed);
+    if (this.fieldHazards.length > 0) {
+      this.fieldHazards = this.fieldHazards.filter((d) => !d.removed);
     }
   }
 
@@ -1121,7 +1156,12 @@ export class Sim implements Ctx {
     }
     this.modeDriver.onPostGaryUpdate?.(now);
     stepFeatherLanding(this.synCtx, now);
-    this.sprintRun?.onMovementUpdated(now);
+    if (this.sprintRun) {
+      this.sprintRun.onMovementUpdated(now);
+    } else if (this.capabilities.zealEnabled) {
+      if (this._gary1.isSurfing(now)) this.boostZeal(SKILL.surfZealPerSec * (TICK_MS / 1000));
+      if (!this.won) this.peakZeal = Math.max(this.peakZeal, this._gary1.zeal);
+    }
     this.compactHazards();
 
     this.updatePeril(now);
@@ -1130,7 +1170,7 @@ export class Sim implements Ctx {
     const faithRegenScale = this.level.rules?.faithRegenScale ?? 1;
     const splitRegen = this.modeDriver.updateSplitFaith?.(faithRegenScale);
     const faithRegenMult =
-      (1 + (this.mode === 'sprint' ? this._gary1.zeal * SPRINT.zealFaithBonus : 0)) *
+      (1 + (this.capabilities.zealEnabled ? this._gary1.zeal * SPRINT.zealFaithBonus : 0)) *
       faithRegenScale *
       (this.modeDriver.faithRegenScale ?? 1);
     const preEnergy = this.powers.energy;
@@ -1177,19 +1217,19 @@ export class Sim implements Ctx {
       const goalX = this.modeDriver.goalX ?? this.level.summitX;
       if (!this.won && !this.modeDriver.roundEnded && g.alive && g.x > goalX) this.win(now);
     }
-    if (!this.won && g.alive) this.bestAlt = Math.max(this.bestAlt, this.altitude);
+    const altGary = dualGary ? this.leadingAliveGary() : g;
+    if (!this.won && altGary.alive) this.bestAlt = Math.max(this.bestAlt, this.altitude);
 
-    let directorRiding = false;
-    for (let i = 0; i < this.directors.length; i++) {
-      if (this.directors[i].ride) {
-        directorRiding = true;
-        break;
+    for (const racer of this._garys) {
+      let riding = false;
+      for (let i = 0; i < this.directors.length; i++) {
+        const d = this.directors[i];
+        if (d.isRiding ? d.isRiding(racer) : (racer === this._gary1 && Boolean(d.ride))) {
+          riding = true;
+          break;
+        }
       }
-    }
-    if (!directorRiding) {
-      for (const racer of this._garys) racer.applyDrive(now);
-    } else if (this.gary2) {
-      this.gary2.applyDrive(now);
+      if (!riding) racer.applyDrive(now);
     }
     for (const director of this.directors) director.tick();
     for (const racer of this._garys) {
@@ -1212,9 +1252,10 @@ export class Sim implements Ctx {
         }
       }
       for (const h of this.hazards) {
-        if (h.removed || !(h instanceof RollingBoulder)) continue;
-        if (!h.body.isStatic) {
-          Matter.Body.applyForce(h.body, h.body.position, { x: h.body.mass * windFx * 1.4, y: 0 });
+        if (h.removed) continue;
+        const body = h.getAmbientForceBody?.();
+        if (body && !body.isStatic) {
+          Matter.Body.applyForce(body, body.position, { x: body.mass * windFx * 1.4, y: 0 });
         }
       }
     }
@@ -1223,18 +1264,19 @@ export class Sim implements Ctx {
     stepTetherInteractions(this.synCtx, now);
     stepChronoInteractions(this.synCtx, now);
     this.applyWorldRuleGravity(now, true);
-    // Apply Zero-G Starlight Dome buoyancy counter-force cleanly to Gary(s) & dynamic boulders before Matter steps.
-    const domes = this.starlightDomes;
-    if (domes.length > 0) {
+    // Apply spatial physics fields (e.g. Zero-G Starlight Dome buoyancy) cleanly to Gary(s) & dynamic bodies before Matter steps.
+    const fieldHazards = this.fieldHazards;
+    if (fieldHazards.length > 0) {
       const gy = this.engine.gravity.y;
       const gs = this.engine.gravity.scale;
-      for (const dome of domes) {
+      for (const field of fieldHazards) {
         for (const racer of this._garys) {
-          if (racer.alive) dome.applyBuoyancy(racer.body, gy, gs, true);
+          if (racer.alive) field.applyFieldForce?.(racer.body, gy, gs, true);
         }
         for (const h of this.hazards) {
-          if (h.removed || !(h instanceof RollingBoulder)) continue;
-          dome.applyBuoyancy(h.body, gy, gs, false);
+          if (h.removed) continue;
+          const body = h.getAmbientForceBody?.();
+          if (body) field.applyFieldForce?.(body, gy, gs, false);
         }
       }
     }
@@ -1299,30 +1341,9 @@ export class Sim implements Ctx {
       if (director.shouldPhaseOneWay?.(g)) return true;
     }
 
-    // 2) Dynamic one-way hazard decks (Cornice, resting FallingTree).
+    // 2) Dynamic one-way hazard decks (Cornice, resting FallingTree, or expansion hazards).
     for (const h of this.hazards) {
-      if (h.removed) continue;
-      if (h.kind === 'cornice') {
-        const cn = h as unknown as {
-          state: string;
-          def: { x1: number; x2: number; y: number };
-          surfaceYAt?: (px: number) => number | null;
-        };
-        if (cn.state !== 'intact' && cn.state !== 'cracking') continue;
-        const topY = cn.surfaceYAt ? cn.surfaceYAt(x) : x + r >= cn.def.x1 - 4 && x - r <= cn.def.x2 + 4 ? cn.def.y : null;
-        if (topY === null || prevFeetY <= topY + 8) continue;
-        if (feetY > topY + 8 && g.y - r < topY + 24) return true;
-      } else if (h.kind === 'fallingTree') {
-        const ft = h as unknown as {
-          state: string;
-          restBody: Matter.Body | null;
-          surfaceYAt?: (px: number) => number | null;
-        };
-        if (ft.state !== 'resting' || !ft.restBody) continue;
-        const topY = ft.surfaceYAt?.(x) ?? null;
-        if (topY === null || prevFeetY <= topY + 10) continue;
-        if (feetY > topY + 10 && g.y - r < topY + 28) return true;
-      }
+      if (!h.removed && h.shouldPhaseOneWay?.(g)) return true;
     }
     return false;
   }
@@ -1356,23 +1377,8 @@ export class Sim implements Ctx {
     }
     for (const h of this.hazards) {
       if (h.removed) continue;
-      if (h.kind === 'cornice') {
-        const cn = h as unknown as {
-          state: string;
-          def: { x1: number; x2: number; y: number };
-          surfaceYAt?: (px: number) => number | null;
-        };
-        if (cn.state === 'intact' || cn.state === 'cracking') {
-          const ty = cn.surfaceYAt?.(x) ?? cn.def.y;
-          considerDeck(cn.def.x1, cn.def.x2, ty, false);
-        }
-      } else if (h.kind === 'crumbleBridge') {
-        const cb = h as unknown as { state: string; def: { x1: number; x2: number; y: number } };
-        if (cb.state !== 'gone') considerDeck(cb.def.x1, cb.def.x2, cb.def.y, false);
-      } else if (h.kind === 'chasm') {
-        const ch = h as unknown as { bridge: Matter.Body | null; def: { x1: number; x2: number; topY: number } };
-        if (ch.bridge) considerDeck(ch.def.x1, ch.def.x2, ch.def.topY, false);
-      }
+      const deck = h.getThinDeck?.(x);
+      if (deck) considerDeck(deck.x1, deck.x2, deck.topY, Boolean(deck.ice));
     }
 
     if (catchY !== null) {
@@ -1394,9 +1400,11 @@ export class Sim implements Ctx {
     let lost: LostItem | null = null;
     let settle: ((rd: Ragdoll) => void) | undefined;
 
+    const killerAt = this.killerAtBySlot[slot];
+    this.killerAtBySlot[slot] = null;
     const launch = DEATHS[kind];
     if (launch) {
-      ({ lost, settle } = launch({ g, facing: f, killerAt: this.killerAt, level: this.level, spawn, pose }));
+      ({ lost, settle } = launch({ g, facing: f, killerAt, level: this.level, spawn, pose }));
     } else if (kind === 'returned') {
       // Bottomless sky-void fall: keep plummeting smoothly through the clouds without ever colliding with a catch floor or shaft wall.
       spawn.vel = {
@@ -1546,7 +1554,7 @@ export class Sim implements Ctx {
           const s = col.supports[i];
           if (s && s.y > hitGary.y + GARY.radius * 0.35) {
             hitGary.lastGroundAt = now;
-            if (other.label === 'ice' && this.terrain.isIceAt(hitGary.x)) hitGary.lastIceAt = now;
+            if (other.label === 'ice') hitGary.lastIceAt = now;
             else if (
               other.label === 'pillar' ||
               other.label === 'platform' ||
@@ -1740,11 +1748,13 @@ export class Sim implements Ctx {
     const clutchActor = this.modeCapabilities.dualGary ? targetSlot : actor;
     const clutchApplied = clutch && applyClutchBonus(this.synCtx, now, clutchActor, g);
     g.target = null;
-    if (this.mode === 'sprint') {
-      // In-stride miracle: keep moving, boost Zeal and grant a brief surge.
+    if (this.capabilities.inStrideMiracles) {
+      // In-stride miracle: keep moving, boost Zeal (when enabled) and grant a brief surge.
       if (g.state !== 'wander') g.setState('wander', now);
-      this._gary1.boostZeal(SPRINT.miracleZealBoost);
-      this.peakZeal = Math.max(this.peakZeal, this._gary1.zeal);
+      if (this.capabilities.zealEnabled) {
+        this._gary1.boostZeal(SPRINT.miracleZealBoost);
+        this.peakZeal = Math.max(this.peakZeal, this._gary1.zeal);
+      }
       g.miracleSurgeUntil = now + SPRINT.miracleSurgeMs;
     }
     const nearbyShrine = this.modeCapabilities.dualGary
@@ -1752,12 +1762,12 @@ export class Sim implements Ctx {
       : this.shrines.some((s) => Math.abs(s.x - g.x) < SHRINES.spacing);
     if (nearbyShrine) {
       // Thank the nearby shrine on the move. Only a new shrine calls for a prayer.
-      if (this.mode !== 'sprint') g.setState('wander', now);
+      if (!this.capabilities.inStrideMiracles) g.setState('wander', now);
       g.say(g.line(LINES.miracleAgain), 1800, 'miracleAgain');
       this.message('Gary gives thanks to the shrine nearby.');
       return;
     }
-    if (this.mode !== 'sprint') {
+    if (!this.capabilities.inStrideMiracles) {
       g.setState('pray', now);
     }
     g.say(g.line(LINES.miracle), 1800, 'miracle');
@@ -1796,7 +1806,7 @@ export class Sim implements Ctx {
       to,
       power: helper,
       tier,
-      ...(this.mode === 'sprint' ? { inStride: true } : {}),
+      ...(this.capabilities.inStrideMiracles ? { inStride: true } : {}),
     });
     const reward = `+${SHRINES.refill} Faith · +${SHRINES.regenPerSec}/s`;
     this.message(`Shrine to ${to} · ${reward}${save ? ' · Saved' : ''}`, 3500);
@@ -1850,6 +1860,7 @@ export class Sim implements Ctx {
     }
     this.gary.respawn(this.checkpoint.x, this.checkpoint.y, now);
     this.modeDriver.onRespawn?.(now);
+    this.triggerPadPressed.fill(false);
     this.pendingTriggerFires.length = 0;
     this.firedQuipAt.clear();
     for (const director of this.directors) director.reset(this.checkpoint.x);

@@ -1,5 +1,7 @@
 import type Matter from 'matter-js';
 import type { GameMode, LevelDef, Pt } from '../level';
+import type { ModeCapabilities } from '../game-mode';
+import type { AvalancheBehavior, PuntTargetSpan } from '../mountains';
 import type { DeathKind, Gary } from '../gary';
 import type { Terrain } from '../terrain';
 import type { GodPowers, PowerKind } from '../powers';
@@ -10,12 +12,17 @@ import type { Modifiers, SimEvent } from '../sim';
 /** What hazards need from the simulation. */
 export interface Ctx {
   readonly mode: GameMode;
+  readonly capabilities: Readonly<ModeCapabilities>;
   readonly modifiers: Readonly<Modifiers>;
   readonly hazards: readonly Hazard[];
   readonly now: number;
   readonly won?: boolean;
   readonly world: Matter.World;
   readonly level: LevelDef;
+  /** Resolved avalanche flow behavior from active mountain directors (defaults to classic 'burial'). */
+  readonly avalancheBehavior?: AvalancheBehavior;
+  /** Drop/void spans exposed by active mountain directors for eviction-aiming hazards (e.g. HallMonitor). */
+  puntTargetSpans?(): readonly PuntTargetSpan[];
   gary: Gary;
   /** All Garys in the simulation (`[gary]` normally; `[gary, gary2]` in Double Booking). */
   readonly garys: readonly Gary[];
@@ -138,6 +145,32 @@ export type ObsessSteering =
   | { mode: 'walkTo'; x: number; speed?: number; facing?: 1 | -1; act?: GaryAct }
   | { mode: 'managed'; act?: GaryAct };
 
+/** Active thin deck span returned by `Hazard.getThinDeck` for swept anti-tunneling catches. */
+export interface ThinDeckSpan {
+  readonly x1: number;
+  readonly x2: number;
+  readonly topY: number;
+  readonly ice?: boolean;
+}
+
+/** Projectile metadata exposed by hazards participating in Wrecking Ball / Chrono / Time Bomb loops. */
+export interface SynergyProjectile {
+  readonly body: Matter.Body;
+  readonly radius: number;
+  readonly chronoFreezable: boolean;
+  readonly wreckingEligible: boolean;
+  readonly setupActor?: PlayerSlot;
+  onChronoReversed?(vx: number): void;
+}
+
+/** Smash/stun target descriptor returned by hazards hit by Wrecking Ball or Time Bomb projectiles. */
+export interface ProjectileSmashTarget {
+  readonly x: number;
+  readonly y: number;
+  readonly radius: number;
+  onHit(now: number, fromX: number, reason: 'wreckingBall' | 'timeBomb'): void;
+}
+
 /**
  * Anything Gary can become obsessed with. Hazards are only half the danger:
  * the other half is Gary actively seeking them out.
@@ -150,6 +183,10 @@ export interface Hazard {
   readonly kind: HazardKind;
   /** Stable id, so the renderer can match views to hazards. */
   readonly id: number;
+  /** Optional creator item id so linked custom triggerPads can dispatch without type checks. */
+  readonly triggerId?: string;
+  /** Activate this hazard from a linked triggerPad (immediate or delayed). */
+  onTrigger?(now: number): void;
   readonly lureText: string;
   readonly lureRadius: number;
   /** Optional notice-beat posture style (defaults to standard double-take & crouch). */
@@ -209,15 +246,41 @@ export interface Hazard {
    * You made a gust starting at (x, y), blowing along (dx, dy) at full `strength`. For hazards without a body to
    * catch it (a cloud): the hazard decides whether it was close enough to feel it.
    */
-  gustAt?(now: number, x: number, y: number, dx: number, dy: number, strength: number): void;
+  gustAt?(
+    now: number,
+    x: number,
+    y: number,
+    dx: number,
+    dy: number,
+    strength: number,
+    opts?: { auditor?: boolean },
+  ): void;
   /** How much harder than usual your gusts push its bodies (1 if left out). */
   readonly gustPush?: number;
   /** Whether it takes up the ground at x (Gary never builds a shrine there). */
   coversGround?(x: number): boolean;
+  /** Optional one-way deck phasing check for hazards owning `CAT.oneWay` surfaces (e.g. Cornice, resting FallingTree). */
+  shouldPhaseOneWay?(g: Gary): boolean;
+  /** Optional active thin deck span at world `x` for swept anti-tunneling catches. */
+  getThinDeck?(x: number): ThinDeckSpan | null;
+  /** Optional dynamic physics body subject to ambient wind bias and buoyancy fields (e.g. RollingBoulder). */
+  getAmbientForceBody?(): Matter.Body | null;
+  /** Optional spatial physics field applied to dynamic bodies before Matter steps (e.g. StarlightDome buoyancy). */
+  applyFieldForce?(body: Matter.Body, gravityY: number, engineGravityScale: number, isGary: boolean): void;
+  /** Optional periodic ridge crosswind reaction inside an active wind zone. */
+  onCrosswind?(zone: { readonly x1: number; readonly x2: number }, dir: -1 | 1, strength: number): void;
+  /** Optional projectile descriptor for shared Chrono freeze, Wrecking Ball, and Time Bomb loops. */
+  getSynergyProjectile?(): SynergyProjectile | null;
+  /** Optional smash/stun target descriptor for Wrecking Ball and Time Bomb projectile collisions. */
+  getProjectileSmashTarget?(now: number, reason: 'wreckingBall' | 'timeBomb'): ProjectileSmashTarget | null;
 }
 
 /** Something that keeps making hazards while Gary is nearby (the rumbling top of a boulder slope). */
 export interface Spawner {
+  /** Optional creator item id so linked custom triggerPads can dispatch without type checks. */
+  readonly triggerId?: string;
+  /** Activate this spawner from a linked triggerPad (immediate or delayed). */
+  onTrigger?(now: number): void;
   update(now: number): void;
   reset(): void;
 }

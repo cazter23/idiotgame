@@ -391,7 +391,7 @@ export class SprintLeaderboardView {
   }
 
   private selectLevel(levelId: string, userInitiated = false): void {
-    if (!getLevel(levelId)) return;
+    if (!this.tabButtons.has(levelId) || !getLevel(levelId)) return;
     const changed = this.selectedLevelId !== levelId;
     this.selectedLevelId = levelId;
     this.syncSelectedLevel();
@@ -451,7 +451,7 @@ export class SprintLeaderboardView {
     this.isOpen = true;
     this.closeHandleEditor(false);
     this.statusBar.hidden = true;
-    if (levelId && getLevel(levelId)) this.selectedLevelId = levelId;
+    if (levelId && this.tabButtons.has(levelId) && getLevel(levelId)) this.selectedLevelId = levelId;
     this.syncHeaderMeta();
     this.syncRailPbs();
     this.syncSelectedLevel();
@@ -593,9 +593,11 @@ export class SprintLeaderboardView {
     return row;
   }
 
-  private loadoutKit(loadout: readonly PowerKind[]): HTMLElement {
+  private loadoutKit(loadout: unknown): HTMLElement {
     const kit = makeEl('span', 'sl-kit');
-    const valid = loadout.filter((kind) => VALID_POWERS.has(kind));
+    const valid = Array.isArray(loadout)
+      ? loadout.filter((kind): kind is PowerKind => typeof kind === 'string' && VALID_POWERS.has(kind))
+      : [];
     if (valid.length === 0) {
       kit.appendChild(makeEl('span', 'sl-kit-empty', '—'));
       return kit;

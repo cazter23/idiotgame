@@ -1,6 +1,7 @@
 import type { Renderer } from '../../render/renderer';
 import type { Sim, SimEvent } from '../../sim/sim';
 import {
+  courseRevision,
   evaluateSplitDelta,
   formatSplitDelta,
   formatSprintTime,
@@ -123,10 +124,10 @@ class SprintHud implements HudModePluginInstance {
     return (sim ? sim.modifiers.ironGary : this.oneLife) ? 'R / Space — Retry now' : undefined;
   }
 
-  handleEvent(e: SimEvent): boolean {
+  handleEvent(e: SimEvent, _now: number, sim?: Sim): boolean {
     switch (e.type) {
       case 'sprintSplit':
-        this.showSplitToast(e);
+        this.showSplitToast(e, sim);
         return true;
       case 'sprintReset':
         this.host.clearDeathCard();
@@ -139,8 +140,9 @@ class SprintHud implements HudModePluginInstance {
     }
   }
 
-  private showSplitToast(e: Extract<SimEvent, { type: 'sprintSplit' }>) {
-    const { deltaMs, gold } = evaluateSplitDelta(e.index, e.elapsedMs, e.segmentMs, this.sprintRef);
+  private showSplitToast(e: Extract<SimEvent, { type: 'sprintSplit' }>, sim?: Sim) {
+    const revision = courseRevision(sim?.level.id ?? '');
+    const { deltaMs, gold } = evaluateSplitDelta(e.index, e.elapsedMs, e.segmentMs, this.sprintRef, revision);
     let tone: 'is-gold' | 'is-ahead' | 'is-behind' | 'is-neutral';
     let text: string;
     if (gold) {

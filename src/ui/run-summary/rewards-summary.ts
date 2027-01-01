@@ -1,3 +1,4 @@
+import { DAY_SHIFT_CAMPAIGN } from '../../sim/campaigns';
 import { getLevel } from '../../sim/level';
 import {
   CHRONO_SKINS,
@@ -188,8 +189,9 @@ export function renderRewardsSummary(ctx: RewardsSummaryContext): RewardsSummary
     const unlockedPowers = latestPromotions
       .map((p) => p.unlockedPower)
       .filter((p): p is SpotPowerKind => Boolean(p));
-    const featuredLevelId = unlockedLevels.includes('mt-audacity')
-      ? 'mt-audacity'
+    const dayShiftFinaleId = DAY_SHIFT_CAMPAIGN.levelIds[DAY_SHIFT_CAMPAIGN.levelIds.length - 1];
+    const featuredLevelId = unlockedLevels.includes(dayShiftFinaleId)
+      ? dayShiftFinaleId
       : unlockedLevels[unlockedLevels.length - 1];
     const featuredLevel = featuredLevelId ? getLevel(featuredLevelId) : undefined;
     if (featuredLevel && (summitPane ?? root)) {
@@ -219,7 +221,7 @@ export function renderRewardsSummary(ctx: RewardsSummaryContext): RewardsSummary
       body.className = 'summary-assignment-body';
       const eyebrow = document.createElement('div');
       eyebrow.className = 'summary-assignment-eyebrow';
-      eyebrow.textContent = featuredLevel.id === 'mt-audacity' ? 'FINALE AUTHORISED' : 'NEW ASSIGNMENT AVAILABLE';
+      eyebrow.textContent = featuredLevel.id === dayShiftFinaleId ? 'FINALE AUTHORISED' : 'NEW ASSIGNMENT AVAILABLE';
       const name = document.createElement('div');
       name.className = 'summary-assignment-name';
       name.textContent = featuredLevel.name.toUpperCase();

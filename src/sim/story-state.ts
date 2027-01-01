@@ -3,6 +3,8 @@
  * Kept strictly free of DOM, Three.js, storage, and cinematic playback state.
  */
 
+import { DAY_SHIFT_CAMPAIGN } from './campaigns';
+
 export type StoryCaseId =
   | 'tutorial'
   | 'mt-blunder'
@@ -10,15 +12,6 @@ export type StoryCaseId =
   | 'mt-sizzle'
   | 'mt-mirage'
   | 'mt-audacity';
-
-export const STORY_CASE_IDS: readonly StoryCaseId[] = [
-  'tutorial',
-  'mt-blunder',
-  'mt-wipeout',
-  'mt-sizzle',
-  'mt-mirage',
-  'mt-audacity',
-];
 
 export const STORY_FILMS_BY_CASE: Readonly<Record<StoryCaseId, readonly string[]>> = {
   tutorial: ['001A', '001B', '001C'],
@@ -28,6 +21,10 @@ export const STORY_FILMS_BY_CASE: Readonly<Record<StoryCaseId, readonly string[]
   'mt-mirage': ['005A', '005B'],
   'mt-audacity': ['006A', '006B', '006C'],
 };
+
+export const STORY_CASE_IDS: readonly StoryCaseId[] = DAY_SHIFT_CAMPAIGN.levelIds.filter(
+  (id): id is StoryCaseId => id in STORY_FILMS_BY_CASE,
+);
 
 export const STORY_FILM_IDS: readonly string[] = STORY_CASE_IDS.flatMap(
   (caseId) => STORY_FILMS_BY_CASE[caseId],

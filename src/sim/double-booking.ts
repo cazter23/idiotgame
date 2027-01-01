@@ -6,7 +6,6 @@ import { LINES } from './lines';
 import { resolveAuditorGoalX, type ShiftLength } from './auditor-shift';
 import type { PlayerSlot } from './coop';
 import { resolveSprintSplits, type LevelDef, type Pt } from './level';
-import { audacity } from './levels/mt-audacity';
 import { findSafeWarpX } from './safe-ground';
 import type { PowerKind } from './powers';
 
@@ -150,10 +149,7 @@ export class DoubleBookingModeDriver implements GameModeDriver {
   ) {
     this.doubleBooking = createDoubleBookingRuntime(config, level);
     this.splitRegen = { shrines: this.doubleBooking.shrineCounts, devotionRegen: { 1: 0, 2: 0 } };
-    const rawMilestones = [
-      ...(level.checkpoints?.map((cp) => cp.x) ?? []),
-      ...resolveSprintSplits(level).map((split) => split.x),
-    ];
+    const rawMilestones = resolveSprintSplits(level).map((split) => split.x);
     this.doubleBookingMilestones = [...new Set(rawMilestones)]
       .filter((x) => Number.isFinite(x) && x > level.start.x + 80 && x < this.goalX - 60)
       .sort((a, b) => a - b);
@@ -307,8 +303,8 @@ export class DoubleBookingModeDriver implements GameModeDriver {
       this.host.withGary(target, () => owner?.releaseTrap?.('respawn', sim.now));
       target.clearTrap();
     }
-    this.host.killerAt = target.target ? target.target.lurePoint() : null;
     const victimSlot = sim.slotForGary(target);
+    this.host.setKillerAt(victimSlot, target.target ? target.target.lurePoint() : null);
     const rivalSlot: PlayerSlot = victimSlot === 1 ? 2 : 1;
     const rivalAt = db.powerContacts[victimSlot][rivalSlot];
     const ownAt = db.powerContacts[victimSlot][victimSlot];
@@ -462,7 +458,7 @@ export class DoubleBookingModeDriver implements GameModeDriver {
       ...sim.level.chasms,
       ...(sim.level.lavaPits ?? []),
       ...(sim.level.quicksands ?? []),
-      ...(sim.level.audacity ? audacity.voids : []),
+      ...sim.directors.flatMap((director) => director.extraGravePitSpans?.() ?? []),
     ];
     for (const pit of pitSpans) {
       if (graveX > pit.x1 - 16 && graveX < pit.x2 + 16) {

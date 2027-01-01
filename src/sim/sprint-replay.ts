@@ -3,7 +3,7 @@
 
 import { SPRINT_REPLAY_MAX_INPUTS } from './config';
 import { buildLevel, getLevel, type LevelDef } from './level';
-import { normalizeLoadout, type PowerKind } from './powers';
+import { normalizeLoadout, resolveAllowedLoadout, type PowerKind } from './powers';
 import { Sim } from './sim';
 import type { WorldAction } from './world-rules';
 
@@ -51,10 +51,12 @@ function validInputNumber(value: unknown): value is number {
   return finiteNumber(value) && Math.abs(value) <= MAX_INPUT_MAGNITUDE;
 }
 
-function validateLoadout(raw: unknown): raw is PowerKind[] {
+function validateLoadout(raw: unknown, allowedPowers?: readonly PowerKind[]): raw is PowerKind[] {
   if (!Array.isArray(raw) || raw.length === 0) return false;
   if (!raw.every((kind) => typeof kind === 'string' && VALID_POWER_KINDS.has(kind))) return false;
-  const normalized = normalizeLoadout(raw as PowerKind[]);
+  const normalized = allowedPowers
+    ? resolveAllowedLoadout(raw as PowerKind[], allowedPowers)
+    : normalizeLoadout(raw as PowerKind[]);
   return normalized.length === raw.length && normalized.every((kind, index) => kind === raw[index]);
 }
 
@@ -154,9 +156,6 @@ export function verifySprintReplay(
   if (!Number.isSafeInteger(payload.seed) || payload.seed < 0) {
     return { ok: false, reason: 'Replay seed is invalid.' };
   }
-  if (!validateLoadout(payload.loadout)) {
-    return { ok: false, reason: 'Replay loadout is invalid.' };
-  }
   if (!Number.isInteger(payload.totalTicks) || payload.totalTicks < 0) {
     return { ok: false, reason: 'Replay totalTicks is invalid.' };
   }
@@ -166,8 +165,11 @@ export function verifySprintReplay(
 
   const level = resolveLevel(payload, levelOverride);
   if (typeof level === 'string') return { ok: false, reason: level };
-  const canonicalSeed = level.sprint?.seed;
-  if (canonicalSeed !== undefined && payload.seed !== canonicalSeed) {
+  if (!validateLoadout(payload.loadout, level.rules?.allowedPowers)) {
+    return { ok: false, reason: 'Replay loadout is invalid.' };
+  }
+  const canonicalSeed = level.sprint?.seed ?? 1337;
+  if (payload.seed !== canonicalSeed) {
     return { ok: false, reason: 'Replay seed does not match the mountain\u2019s Official Sprint seed.' };
   }
 

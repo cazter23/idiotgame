@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { QuicksandPit } from '../../sim/hazards';
 import { cloneAsset } from '../assets';
 import { BACK_Z, FRONT_Z, toX, toY } from '../coords';
+import { activeGarys } from '../mountain-kit';
 import { part, toon } from '../materials';
 import type { HazardView } from './view';
 
@@ -175,7 +176,7 @@ export const QUICKSAND_VIEW: HazardView<QuicksandPit> = {
           }
         } else {
           relic.visible = true;
-          const tugging = sim.gary.act === 'tugTreasure' && Math.abs(sim.gary.x - pit.relicX) < 50;
+          const tugging = activeGarys(sim).some((g) => g.act === 'tugTreasure' && Math.abs(g.x - pit.relicX) < 50);
           const jiggle = tugging ? Math.sin(t * 28) * 0.16 : Math.sin(t * 2.5 + pit.id) * 0.03;
           relic.position.set(rx, sy - 0.02 + (tugging ? Math.abs(Math.sin(t * 14)) * 0.08 : 0), 0.08);
           relic.rotation.z = -0.18 + jiggle;

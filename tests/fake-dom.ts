@@ -14,6 +14,46 @@ export class FakeClassList {
 }
 
 type Listener = (event: Record<string, unknown>) => void;
+type ListenerOptions = boolean | { capture?: boolean } | undefined;
+
+interface ListenerEntry {
+  listener: Listener;
+  capture: boolean;
+}
+
+interface DispatchControl {
+  stopped: boolean;
+  immediate: boolean;
+}
+
+function isCapture(options: ListenerOptions): boolean {
+  return typeof options === 'boolean' ? options : Boolean(options?.capture);
+}
+
+function makeEvent(
+  event: Record<string, unknown>,
+  control: DispatchControl,
+): Record<string, unknown> {
+  const givenStop = event.stopPropagation;
+  const givenImmediate = event.stopImmediatePropagation;
+  return {
+    preventDefault() {},
+    ...event,
+    stopPropagation() {
+      control.stopped = true;
+      if (typeof givenStop === 'function') {
+        (givenStop as (...args: unknown[]) => void).call(this);
+      }
+    },
+    stopImmediatePropagation() {
+      control.stopped = true;
+      control.immediate = true;
+      if (typeof givenImmediate === 'function') {
+        (givenImmediate as (...args: unknown[]) => void).call(this);
+      }
+    },
+  };
+}
 
 const canvasContext = new Proxy(
   { createLinearGradient: () => ({ addColorStop() {} }), createRadialGradient: () => ({ addColorStop() {} }) },
@@ -37,7 +77,7 @@ export class FakeElement {
   readonly dataset: Record<string, string> = {};
   readonly classList = new FakeClassList();
   private attrs = new Map<string, string>();
-  private listeners = new Map<string, Listener[]>();
+  private listeners = new Map<string, ListenerEntry[]>();
   private _text = '';
   innerHTML = '';
   hidden = false;
@@ -121,26 +161,40 @@ export class FakeElement {
   setAttribute(name: string, value: string) { this.attrs.set(name, String(value)); }
   getAttribute(name: string) { return this.attrs.get(name) ?? null; }
   removeAttribute(name: string) { this.attrs.delete(name); }
-  addEventListener(type: string, listener: Listener) {
+  addEventListener(type: string, listener: Listener, options?: ListenerOptions) {
     const list = this.listeners.get(type) ?? [];
-    list.push(listener);
+    list.push({ listener, capture: isCapture(options) });
     this.listeners.set(type, list);
   }
-  removeEventListener(type: string, listener: Listener) {
+  removeEventListener(type: string, listener: Listener, options?: ListenerOptions) {
     const list = this.listeners.get(type);
-    if (list) this.listeners.set(type, list.filter((entry) => entry !== listener));
+    if (!list) return;
+    const capture = isCapture(options);
+    this.listeners.set(
+      type,
+      list.filter((entry) => !(entry.listener === listener && entry.capture === capture)),
+    );
+  }
+  invokeLocal(type: string, payload: Record<string, unknown>, control: DispatchControl) {
+    const entries = [...(this.listeners.get(type) ?? [])];
+    const ordered = [...entries.filter((e) => e.capture), ...entries.filter((e) => !e.capture)];
+    for (const entry of ordered) {
+      payload.currentTarget = this;
+      entry.listener(payload);
+      if (control.immediate) return;
+    }
   }
   trigger(type: string, event: Record<string, unknown> = {}) {
-    const payload = {
-      target: this,
-      currentTarget: this,
-      preventDefault() {},
-      stopPropagation() {},
-      ...event,
-    };
-    for (const listener of [...(this.listeners.get(type) ?? [])]) listener(payload);
+    const control: DispatchControl = { stopped: false, immediate: false };
+    const payload = makeEvent(
+      { target: this, currentTarget: this, ...event },
+      control,
+    );
+    this.invokeLocal(type, payload, control);
   }
   click() { this.trigger('click'); }
+  select() {}
+  setSelectionRange() {}
   focus() {
     const doc = (globalThis as { document?: { activeElement?: unknown } }).document;
     if (doc) doc.activeElement = this;
@@ -212,10 +266,12 @@ interface FakeDocument {
 }
 
 interface FakeWindow {
-  addEventListener(type: string, listener: Listener): void;
-  removeEventListener(type: string, listener: Listener): void;
+  addEventListener(type: string, listener: Listener, options?: ListenerOptions): void;
+  removeEventListener(type: string, listener: Listener, options?: ListenerOptions): void;
   setTimeout(fn: () => void, ms?: number): number;
   clearTimeout(id?: number): void;
+  requestAnimationFrame(fn: (time: number) => void): number;
+  cancelAnimationFrame(id: number): void;
 }
 
 export interface FakeDom {
@@ -226,8 +282,10 @@ export interface FakeDom {
 }
 
 export function installFakeDom(): FakeDom {
-  const windowListeners = new Map<string, Listener[]>();
+  const windowListeners = new Map<string, ListenerEntry[]>();
   const storage = new Map<string, string>();
+  let rafDepth = 0;
+  let nextRafId = 1;
   const documentObj: FakeDocument = {
     baseURI: 'http://localhost/',
     hidden: false,
@@ -249,17 +307,35 @@ export function installFakeDom(): FakeDom {
     hasFocus() { return true; },
   };
   const windowObj: FakeWindow = {
-    addEventListener(type: string, listener: Listener) {
+    addEventListener(type: string, listener: Listener, options?: ListenerOptions) {
       const list = windowListeners.get(type) ?? [];
-      list.push(listener);
+      list.push({ listener, capture: isCapture(options) });
       windowListeners.set(type, list);
     },
-    removeEventListener(type: string, listener: Listener) {
+    removeEventListener(type: string, listener: Listener, options?: ListenerOptions) {
       const list = windowListeners.get(type);
-      if (list) windowListeners.set(type, list.filter((entry) => entry !== listener));
+      if (!list) return;
+      const capture = isCapture(options);
+      windowListeners.set(
+        type,
+        list.filter((entry) => !(entry.listener === listener && entry.capture === capture)),
+      );
     },
     setTimeout(fn: () => void, ms?: number) { return globalThis.setTimeout(fn, ms) as unknown as number; },
     clearTimeout(id?: number) { if (id !== undefined) globalThis.clearTimeout(id); },
+    requestAnimationFrame(fn: (time: number) => void) {
+      const id = nextRafId++;
+      if (rafDepth === 0) {
+        rafDepth++;
+        try {
+          fn(Date.now());
+        } finally {
+          rafDepth--;
+        }
+      }
+      return id;
+    },
+    cancelAnimationFrame() {},
   };
   const localStorageObj = {
     getItem(key: string) { return storage.get(key) ?? null; },
@@ -292,8 +368,32 @@ export function installFakeDom(): FakeDom {
     document: documentObj,
     window: windowObj,
     dispatchWindow(type: string, event: Record<string, unknown>) {
-      const payload = { preventDefault() {}, stopPropagation() {}, ...event };
-      for (const listener of [...(windowListeners.get(type) ?? [])]) listener(payload);
+      const control: DispatchControl = { stopped: false, immediate: false };
+      const payload = makeEvent(
+        { ...(event.target === undefined ? { target: documentObj.body } : {}), ...event },
+        control,
+      );
+      payload.currentTarget = windowObj;
+      const entries = [...(windowListeners.get(type) ?? [])];
+      for (const entry of entries) {
+        if (!entry.capture) continue;
+        entry.listener(payload);
+        if (control.immediate) return;
+      }
+      if (control.stopped) return;
+      const target = payload.target;
+      if (target instanceof FakeElement) {
+        payload.currentTarget = target;
+        target.invokeLocal(type, payload, control);
+        if (control.immediate) return;
+      }
+      if (control.stopped) return;
+      payload.currentTarget = windowObj;
+      for (const entry of entries) {
+        if (entry.capture) continue;
+        entry.listener(payload);
+        if (control.immediate) break;
+      }
     },
     restore() {
       for (const restore of restores.reverse()) restore();

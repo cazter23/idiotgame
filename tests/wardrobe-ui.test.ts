@@ -1378,3 +1378,29 @@ test('Citations are surfaced directly on Summit Results, Career Overview, and Lo
     view.close();
   });
 });
+
+test('closed Locker ignores CareerStore updates instead of rebuilding hidden DOM', () => {
+  withFakeDom(() => {
+    const career = new CareerStore();
+    const root = new FakeElement('div');
+    root.className = 'wardrobe-view';
+    const view = new WardrobeView(root as unknown as HTMLElement, career, {
+      onPreview: () => {},
+      onBack: () => {},
+      getSprintRecords: () => ({}),
+      prefersReducedMotion: () => true,
+    });
+    view.close();
+    let renders = 0;
+    (view as unknown as { render: () => void }).render = () => { renders += 1; };
+
+    career.grantStars(25);
+    assert.equal(renders, 0, 'closed Locker should not render on career updates');
+
+    view.show();
+    assert.equal(renders, 1);
+    career.grantStars(25);
+    assert.equal(renders, 2, 'open Locker should still render on career updates');
+    view.close();
+  });
+});

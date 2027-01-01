@@ -59,6 +59,7 @@ export class MenuAudio {
           gain.gain.setValueAtTime(0,start);
           gain.gain.linearRampToValueAtTime(volume,start+.012);
           gain.gain.exponentialRampToValueAtTime(.0001,start+duration);
+          osc.onended = () => { gain.disconnect(); osc.disconnect(); };
           osc.connect(gain).connect(this.output!);
           osc.start(start);
           osc.stop(start+duration);

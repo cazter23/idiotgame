@@ -21,7 +21,9 @@ import type { FriendRoundResult } from '../sim/friend-mode';
 import type { Sim } from '../sim/sim';
 import { activeChallenges } from './challenges';
 import { clearSprintGhosts } from './sprint-ghost';
+import { clearLocalSprintLeaderboard } from '../community/sprint-leaderboard-local';
 import {
+  COURSE_REVISION,
   SPRINT_BESTS_KEY,
   courseRevision,
   isCurrentCourseRevision,
@@ -204,34 +206,46 @@ export class RunSummary {
     } catch {
       // Ignore storage errors when storage is unavailable.
     }
+    clearLocalSprintLeaderboard();
     clearSprintGhosts();
+  }
+
+  private isVisibleRecord(record: { courseRevision?: number } | null | undefined, levelId: string): boolean {
+    if (!record) return false;
+    const rev = courseRevision(levelId);
+    if (rev > COURSE_REVISION) return isCurrentCourseRevision(record, rev);
+    return record.courseRevision === undefined || record.courseRevision === rev;
   }
 
   getAllBests(): RecordsByLevel {
     this.bestsByLevel = this.readAllBests();
-    const bests = { ...this.bestsByLevel };
-    if (!isCurrentCourseRevision(bests['mt-wipeout'], courseRevision('mt-wipeout'))) delete bests['mt-wipeout'];
+    const bests: RecordsByLevel = {};
+    for (const [levelId, record] of Object.entries(this.bestsByLevel)) {
+      if (this.isVisibleRecord(record, levelId)) bests[levelId] = record;
+    }
     return bests;
   }
 
   getBest(levelId: string): RunRecords | null {
     this.bestsByLevel = this.readAllBests();
     const record = this.bestsByLevel[levelId];
-    if (levelId === 'mt-wipeout' && !isCurrentCourseRevision(record, courseRevision(levelId))) return null;
+    if (!this.isVisibleRecord(record, levelId)) return null;
     return record ?? null;
   }
 
   getAllSprintBests(): SprintRecordsByLevel {
     this.sprintBestsByLevel = this.readAllSprintBests();
-    const bests = { ...this.sprintBestsByLevel };
-    if (!isCurrentCourseRevision(bests['mt-wipeout'], courseRevision('mt-wipeout'))) delete bests['mt-wipeout'];
+    const bests: SprintRecordsByLevel = {};
+    for (const [levelId, record] of Object.entries(this.sprintBestsByLevel)) {
+      if (this.isVisibleRecord(record, levelId)) bests[levelId] = record;
+    }
     return bests;
   }
 
   getSprintBest(levelId: string): SprintRecord | null {
     this.sprintBestsByLevel = this.readAllSprintBests();
     const record = this.sprintBestsByLevel[levelId];
-    if (levelId === 'mt-wipeout' && !isCurrentCourseRevision(record, courseRevision(levelId))) return null;
+    if (!this.isVisibleRecord(record, levelId)) return null;
     return record ?? null;
   }
 

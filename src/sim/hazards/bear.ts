@@ -4,7 +4,7 @@ import type { BearDef, Pt } from '../level';
 import type { Gary } from '../gary';
 import { CAUSES } from '../lines';
 import { awardSynergy } from '../synergies';
-import { nextHazardId, type Ctx, type Hazard, type HazardType, type NoticeSteering } from './hazard';
+import { nextHazardId, type Ctx, type Hazard, type HazardType, type NoticeSteering, type ProjectileSmashTarget } from './hazard';
 
 /** A bear on patrol: "BEAR!! HUG!!" It mauls what's in front of it. Spook it with a gust or a boulder. */
 export class Bear implements Hazard {
@@ -75,6 +75,16 @@ export class Bear implements Hazard {
 
   checkPassed(g: Gary) {
     if (g.x > this.def.maxX + 110 && g.x > this.x + 80) this.passed = true;
+  }
+
+  getProjectileSmashTarget(now: number, reason: 'wreckingBall' | 'timeBomb'): ProjectileSmashTarget | null {
+    if (this.scared(now)) return null;
+    return {
+      x: this.body.position.x,
+      y: this.body.position.y,
+      radius: reason === 'wreckingBall' ? 36 : 38,
+      onHit: (hitNow, fromX) => this.scare(hitNow, fromX),
+    };
   }
 
   scare(now: number, fromX: number) {

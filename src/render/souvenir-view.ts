@@ -24,6 +24,11 @@ export class SouvenirView {
     this.items.clear();
   }
 
+  dispose() {
+    this.clear();
+    this.group.removeFromParent();
+  }
+
   setSkin(skinId: GarySkinId) {
     // Existing litter keeps the outfit it was lost in; future souvenirs use the new skin.
     this.skinId = skinId;

@@ -313,6 +313,7 @@ export class GodPowers {
   private lastGustAt = -1e9;
   private lastGustAtByActor: Record<PlayerSlot, number> = { 1: -1e9, 2: -1e9 };
   private energyByActor: Record<PlayerSlot, number> = { 1: ENERGY.max, 2: ENERGY.max };
+  private lastNow = 0;
   enabled = true;
   /** When true (Official Sprint), quantize accepted inputs to 0.1 px and report them for replay capture. */
   captureReplay = false;
@@ -604,8 +605,9 @@ export class GodPowers {
     const cfg = POWERS.earth;
     const baseY = this.terrain.heightAt(x);
     const h = Math.min(cfg.maxHeight, Math.max(cfg.minHeight, baseY - y));
-    if (!this.spend(this.effectiveCost(cfg.cost), actor)) return;
+    if (!this.spend(this.effectiveCost(cfg.cost, actor), actor)) return;
     const now = this.clock.now;
+    this.lastNow = now;
     // Too many pillars: the oldest starts sinking (enforced per-actor in Double Booking).
     const live = this.pillars.filter((p) => p.phase !== 'sink' && (!this.splitFaith || (p.actor ?? 1) === actor));
     if (live.length >= cfg.maxActive) {
@@ -632,8 +634,9 @@ export class GodPowers {
       y = this.snapCoord(y);
     }
     const cfg = POWERS.nimbus;
-    if (!this.spend(this.effectiveCost(cfg.cost), actor)) return null;
+    if (!this.spend(this.effectiveCost(cfg.cost, actor), actor)) return null;
     const now = this.clock.now;
+    this.lastNow = now;
     const live = this.nimbuses.filter((n) => n.phase !== 'dissolve' && (!this.splitFaith || (n.actor ?? 1) === actor));
     if (live.length >= cfg.maxActive) {
       this.startDissolve(live[0], now);
@@ -688,8 +691,9 @@ export class GodPowers {
       y = this.snapCoord(y);
     }
     const cfg = POWERS.tether;
-    if (!this.spend(this.effectiveCost(cfg.cost), actor)) return null;
+    if (!this.spend(this.effectiveCost(cfg.cost, actor), actor)) return null;
     const now = this.clock.now;
+    this.lastNow = now;
     const live = this.tethers.filter((t) => t.phase !== 'dissolve' && (!this.splitFaith || (t.actor ?? 1) === actor));
     while (live.length >= cfg.maxActive) {
       const oldest = live.shift()!;
@@ -737,8 +741,9 @@ export class GodPowers {
       y = this.snapCoord(y);
     }
     const cfg = POWERS.chrono;
-    if (!this.spend(this.effectiveCost(cfg.cost), actor)) return null;
+    if (!this.spend(this.effectiveCost(cfg.cost, actor), actor)) return null;
     const now = this.clock.now;
+    this.lastNow = now;
     const live = this.chronos.filter((c) => c.phase !== 'dissolve' && (!this.splitFaith || (c.actor ?? 1) === actor));
     while (live.length >= cfg.maxActive) {
       const oldest = live.shift()!;
@@ -896,6 +901,7 @@ export class GodPowers {
     if (!this.checkCastable('boulder', actor)) return;
     if (this.captureReplay) x = this.snapCoord(x);
     if (!this.spend(this.effectiveCost(POWERS.boulder.cost, actor), actor)) return;
+    this.lastNow = this.clock.now;
     this.pending.push({ x, at: this.clock.now + POWERS.boulder.windupMs, actor });
     this.hooks.onBoulderSummon?.(x, this.terrain.heightAt(x) - POWERS.boulder.dropHeight);
     this.hooks.onUse('boulder', actor);
@@ -1012,6 +1018,7 @@ export class GodPowers {
     devotionRegen = 0,
     splitRegen?: { shrines: Record<PlayerSlot, number>; devotionRegen: Record<PlayerSlot, number> },
   ) {
+    this.lastNow = now;
     const dt = TICK_MS;
     const computeRegen = (shrineCount: number, devRegen: number) => {
       const shrineBonus = Math.min(shrineCount * SHRINES.regenPerSec, Math.max(0, SHRINES.maxRegenBonus));
@@ -1150,29 +1157,41 @@ export class GodPowers {
     this.jammed = null;
   }
 
-  /** Reset cooldowns & active pillar timers cleanly after a debug clock jump. */
-  resyncClock(now: number) {
+  /** Reset cooldowns & shift active construct/drop timers cleanly after a debug clock jump. */
+  resyncClock(now: number, prevNow?: number) {
+    const baseNow = prevNow ?? this.lastNow;
+    const delta = now - baseNow;
+    this.lastNow = now;
     this.lastGustAt = -1e9;
     this.lastGustAtByActor[1] = -1e9;
     this.lastGustAtByActor[2] = -1e9;
     this.suspended.clear();
     this.jammed = null;
+    for (const b of this.pending) {
+      const remaining = Math.max(0, Math.min(POWERS.boulder.windupMs, b.at - baseNow));
+      b.at = now + remaining;
+    }
     for (const p of this.pillars) {
       p.phaseAt = now;
+      if (p.bornAt !== undefined) p.bornAt += delta;
       if (p.electrifiedUntil !== undefined) p.electrifiedUntil = now + SYNERGY.electrifiedMs;
       p.lastGaryShockAt = -1e9;
     }
     for (const pad of this.nimbuses) {
       pad.phaseAt = now;
+      if (pad.bornAt !== undefined) pad.bornAt += delta;
       pad.lastBounceAt = -1e9;
+      pad.bouncedAt = new WeakMap();
       if (pad.electrifiedUntil !== undefined) pad.electrifiedUntil = now + SYNERGY.staticCushionMs;
     }
     for (const anchor of this.tethers) {
       anchor.phaseAt = now;
-      if (anchor.phase === 'latched') anchor.latchedAt = now;
+      if (anchor.bornAt !== undefined) anchor.bornAt += delta;
+      anchor.latchedAt = anchor.phase === 'latched' ? now : -1e9;
     }
     for (const bubble of this.chronos) {
       bubble.phaseAt = now;
+      if (bubble.bornAt !== undefined) bubble.bornAt += delta;
     }
   }
 }

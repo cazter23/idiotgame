@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Avalanche } from '../../sim/hazards';
 import { toLen, toX, toY } from '../coords';
+import { activeGarys } from '../mountain-kit';
 import { makeContactShadow, outline, part, toonRamp } from '../materials';
 import { SNOW_LUMP } from '../models/shared';
 import type { HazardView } from './view';
@@ -246,7 +247,11 @@ export const AVALANCHE_VIEW: HazardView<Avalanche> = {
             polePivot.rotation.z = -0.1;
             pennant.rotation.y = Math.sin(t * 8.5) * 0.28;
             triggerRock.visible = true;
-            const approachBoost = THREE.MathUtils.clamp(1 - Math.abs(sim.gary.x - ridgeAnchorX) / 700, 0, 1);
+            const minApproachDist = activeGarys(sim).reduce(
+              (min, g) => Math.min(min, Math.abs(g.x - ridgeAnchorX)),
+              Infinity,
+            );
+            const approachBoost = THREE.MathUtils.clamp(1 - minApproachDist / 700, 0, 1);
             const idleTilt = Math.sin(t * (2.6 + approachBoost * 5.2)) * (0.04 + approachBoost * 0.08);
             triggerRock.position.set(ROCK_PERCH_X + idleTilt * 0.25, ROCK_PERCH_Y, 0.15);
             triggerRock.rotation.set(0, 0, -0.12 + idleTilt);

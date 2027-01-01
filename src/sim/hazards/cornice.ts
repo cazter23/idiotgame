@@ -3,7 +3,7 @@ import { CAT, CORNICE, GARY, POWERS, TICK_MS, WIPEOUT } from '../config';
 import type { CorniceDef, Pt } from '../level';
 import type { Gary } from '../gary';
 import { LINES } from '../lines';
-import { nextHazardId, type Ctx, type Hazard, type HazardType } from './hazard';
+import { nextHazardId, type Ctx, type Hazard, type HazardType, type ThinDeckSpan } from './hazard';
 
 export type CorniceState = 'intact' | 'cracking' | 'fallen';
 
@@ -81,6 +81,19 @@ export class Cornice implements Hazard {
     if (px < this.def.x1 - 8 || px > this.def.x2 + 8) return null;
     const anchorX = this.anchorSide === 'left' ? this.def.x1 : this.def.x2;
     return this.def.y + (px - anchorX) * Math.tan(this.sagAngle);
+  }
+
+  shouldPhaseOneWay(g: Gary): boolean {
+    if (this.state !== 'intact' && this.state !== 'cracking') return false;
+    const topY = this.surfaceYAt(g.x);
+    if (topY === null || g.previousFeetY <= topY + 8) return false;
+    return g.feetY > topY + 8 && g.y - GARY.radius < topY + 24;
+  }
+
+  getThinDeck(x: number): ThinDeckSpan | null {
+    if (this.state !== 'intact' && this.state !== 'cracking') return null;
+    const topY = this.surfaceYAt(x) ?? this.def.y;
+    return { x1: this.def.x1, x2: this.def.x2, topY };
   }
 
   lurePoint(): Pt {

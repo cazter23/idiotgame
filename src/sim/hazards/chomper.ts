@@ -4,7 +4,16 @@ import type { ChomperDef, Pt } from '../level';
 import type { Gary } from '../gary';
 import { CAUSES, LINES } from '../lines';
 import { awardSynergy } from '../synergies';
-import { nextHazardId, type Ctx, type Hazard, type HazardType, type NoticeSteering, type ObsessSteering, type TrapReleaseReason } from './hazard';
+import {
+  nextHazardId,
+  type Ctx,
+  type Hazard,
+  type HazardType,
+  type NoticeSteering,
+  type ObsessSteering,
+  type ProjectileSmashTarget,
+  type TrapReleaseReason,
+} from './hazard';
 
 export type ChomperState = 'idle' | 'windup' | 'reeling' | 'snap' | 'chewing' | 'clogged';
 
@@ -83,6 +92,17 @@ export class ChomperPlant implements Hazard {
 
   checkPassed(g: Gary) {
     if (g.x > this.def.x + 120) this.passed = true;
+  }
+
+  getProjectileSmashTarget(): ProjectileSmashTarget | null {
+    if (this.state === 'clogged') return null;
+    const m = this.mouthPos;
+    return {
+      x: m.x,
+      y: m.y,
+      radius: 46,
+      onHit: (hitNow) => this.clog(hitNow, false),
+    };
   }
 
   private inSnatchZone(g: Gary, pad = 0): boolean {

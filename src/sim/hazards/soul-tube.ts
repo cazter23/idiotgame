@@ -42,6 +42,10 @@ export function evalQuadBezier(p0: Pt, p1: Pt, p2: Pt, t: number): Pt {
 export class PneumaticSoulTube implements Hazard {
   readonly kind = 'soulTube';
   readonly id = nextHazardId();
+  get triggerId(): string | undefined { return this.def.id; }
+  onTrigger(now: number): void {
+    this.flipDiverter(now, this.route === 'express' ? 'reject' : 'express');
+  }
   readonly lureText: string;
   readonly noticeStyle = 'crouch' as const;
   readonly lureRadius = SOUL_TUBE.lureRadius;

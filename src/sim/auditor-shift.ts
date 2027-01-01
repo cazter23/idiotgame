@@ -7,6 +7,12 @@ import { LINES } from './lines';
 import type { GameModeDriver, ModeCapabilities, ModeHost } from './game-mode';
 import { findSafeWarpX } from './safe-ground';
 import type { PowerGesture, PowerKind } from './powers';
+import {
+  evaluateTwoRoundMatch,
+  recordRoundDeathEnd,
+  recordRoundGoalWin,
+  roundProgress,
+} from './match-rounds';
 
 /** How far the Guardian must escort Gary in each round of The Auditor's Shift. */
 export type ShiftLength = 'full' | 'quick';
@@ -118,46 +124,17 @@ export function swapAuditorShiftForRound2(
  * - If both Guardians hit the 10-death mercy cap, furthest progress wins (or HUNG TRIBUNAL if equal).
  */
 export function evaluateAuditorMatch(r1: AuditorRoundResult, r2: AuditorRoundResult): AuditorMatchVerdict {
-  const mk = (
-    winner: PlayerSlot | null,
-    reason: AuditorMatchVerdict['reason'],
-  ): AuditorMatchVerdict => {
-    const loser: PlayerSlot | null = winner === 1 ? 2 : winner === 2 ? 1 : null;
-    const hungTribunal = winner === null;
-    return {
-      winner,
-      loser,
-      hungTribunal,
-      reason,
-      stampFor(player: PlayerSlot): AuditStamp {
-        if (winner === null) return 'HUNG TRIBUNAL';
-        return player === winner ? 'PROMOTED' : 'AUDITED OUT';
-      },
-    };
+  const { winner, loser, reason } = evaluateTwoRoundMatch(r1, r2);
+  return {
+    winner,
+    loser,
+    hungTribunal: winner === null,
+    reason,
+    stampFor(player: PlayerSlot): AuditStamp {
+      if (winner === null) return 'HUNG TRIBUNAL';
+      return player === winner ? 'PROMOTED' : 'AUDITED OUT';
+    },
   };
-
-  const r1Clean = r1.reachedGoal && !r1.mercyEnded && !r1.earlyCutoff;
-  const r2Clean = r2.reachedGoal && !r2.mercyEnded && !r2.earlyCutoff;
-
-  if (r1.mercyEnded && r2.mercyEnded) {
-    if (Math.abs(r1.progress - r2.progress) > 1e-4) {
-      return mk(r1.progress > r2.progress ? r1.guardianActor : r2.guardianActor, 'progress');
-    }
-    return mk(null, 'tie');
-  }
-
-  if (r1Clean && !r2Clean) return mk(r1.guardianActor, 'deaths');
-  if (r2Clean && !r1Clean) return mk(r2.guardianActor, 'deaths');
-
-  if (r1.deaths !== r2.deaths) {
-    return mk(r1.deaths < r2.deaths ? r1.guardianActor : r2.guardianActor, 'deaths');
-  }
-  const t1 = Math.round(r1.timeMs);
-  const t2 = Math.round(r2.timeMs);
-  if (t1 !== t2) {
-    return mk(t1 < t2 ? r1.guardianActor : r2.guardianActor, 'time');
-  }
-  return mk(null, 'tie');
 }
 
 /** Max Crosswind strength for a drag of `len` px (capped at 55% of Guardian Gust max strength). */
@@ -461,10 +438,7 @@ export class AuditorModeDriver implements GameModeDriver {
   auditorRoundResult(): AuditorRoundResult {
     const sim = this.host.sim;
     const a = this.auditor;
-    const span = Math.max(1, a.goalX - sim.level.start.x);
-    const progress = sim.won
-      ? 1
-      : Math.max(0, Math.min(1, (a.bestX - sim.level.start.x) / span));
+    const progress = roundProgress(sim.level.start.x, a.goalX, a.bestX, sim.won);
     return {
       round: a.config.round,
       guardianActor: a.config.guardianActor,
@@ -496,21 +470,10 @@ export class AuditorModeDriver implements GameModeDriver {
     if (this.roundEnded) return;
     const sim = this.host.sim;
     const a = this.auditor;
-    const earlyCutoff =
-      a.config.round === 2 &&
-      Boolean(a.config.round1Clean) &&
-      a.config.targetDeaths !== undefined &&
-      sim.deaths > a.config.targetDeaths;
-    const mercy = sim.deaths >= AUDITOR_SHIFT.mercyDeathCap;
-    if (earlyCutoff || mercy) {
-      a.roundEnded = true;
-      a.mercyEnded = mercy;
-      a.earlyCutoff = earlyCutoff;
-      a.roundEndReason = earlyCutoff ? 'cutoff' : 'mercy';
-      a.roundEndedAt = sim.now;
-      this.host.stopRespawning();
-      sim.events.push({ type: 'auditorRoundEnd', round: a.config.round, reason: a.roundEndReason });
-    }
+    const reason = recordRoundDeathEnd(a, a.config, sim.deaths, sim.now, AUDITOR_SHIFT.mercyDeathCap);
+    if (!reason) return;
+    this.host.stopRespawning();
+    sim.events.push({ type: 'auditorRoundEnd', round: a.config.round, reason });
   }
 
   onTick(now: number): void {
@@ -541,12 +504,7 @@ export class AuditorModeDriver implements GameModeDriver {
   }
 
   onWinRecorded(now: number): void {
-    if (this.roundEnded) return;
-    const sim = this.host.sim;
-    this.auditor.roundEnded = true;
-    this.auditor.roundEndReason = 'goal';
-    this.auditor.roundEndedAt = now;
-    this.auditor.bestX = Math.max(this.auditor.bestX, this.auditor.goalX);
-    sim.events.push({ type: 'auditorRoundEnd', round: this.auditor.config.round, reason: 'goal' });
+    if (!recordRoundGoalWin(this.auditor, this.auditor.goalX, now)) return;
+    this.host.sim.events.push({ type: 'auditorRoundEnd', round: this.auditor.config.round, reason: 'goal' });
   }
 }

@@ -5,7 +5,15 @@ import type { GoatDef, Pt } from '../level';
 import type { Gary } from '../gary';
 import { LINES } from '../lines';
 import { awardSynergy } from '../synergies';
-import { nextHazardId, type Ctx, type Hazard, type HazardType, type NoticeSteering, type ObsessSteering } from './hazard';
+import {
+  nextHazardId,
+  type Ctx,
+  type Hazard,
+  type HazardType,
+  type NoticeSteering,
+  type ObsessSteering,
+  type ProjectileSmashTarget,
+} from './hazard';
 
 export type GoatState = 'idle' | 'windup' | 'charge' | 'dazed';
 
@@ -85,6 +93,19 @@ export class Goat implements Hazard {
 
   dazed(now: number) {
     return now < this.dazedUntil;
+  }
+
+  getProjectileSmashTarget(now: number, reason: 'wreckingBall' | 'timeBomb'): ProjectileSmashTarget | null {
+    if (this.dazed(now)) return null;
+    const message = reason === 'wreckingBall'
+      ? 'Wrecking Ball sends the goat spinning!'
+      : 'Time Bomb sends the goat spinning!';
+    return {
+      x: this.body.position.x,
+      y: this.body.position.y,
+      radius: reason === 'wreckingBall' ? 32 : 34,
+      onHit: (hitNow) => this.daze(hitNow, message),
+    };
   }
 
   /** Windup progress in [0, 1] while lowering horns before a charge. */

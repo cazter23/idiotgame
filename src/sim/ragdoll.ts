@@ -1,5 +1,5 @@
 import Matter from 'matter-js';
-import { CAT, RAGDOLL } from './config';
+import { CAT, RAGDOLL, TICK_MS } from './config';
 import type { DeathKind } from './gary';
 import type { PondDef, Pt } from './level';
 
@@ -62,7 +62,6 @@ interface Joint {
 
 /** Ragdoll parts never collide with each other: one shared negative group. */
 const RAGDOLL_GROUP = -7;
-const GRAVITY_PER_STEP = 0.001 * (1000 / 60) ** 2;
 
 const BUOYANCY: Record<PartName, number> = {
   torso: 1.7,
@@ -335,6 +334,9 @@ export class Ragdoll {
 
   /** Corpses float. Torso floats best, which leaves him face-down with his limbs dangling. */
   private float(ponds: PondDef[]) {
+    const g = this.world.gravity;
+    const gravityY = g && Number.isFinite(g.y * g.scale) ? Math.max(0, g.y * g.scale) : 0.001;
+    const gravityPerStep = gravityY * TICK_MS * TICK_MS;
     let wet = false;
     for (const [name, b] of Object.entries(this.parts) as [PartName, Matter.Body][]) {
       const p = b.position;
@@ -343,7 +345,7 @@ export class Ragdoll {
       if (name === 'torso') wet = true;
       const depth = Math.min(1, (p.y - pond.surfaceY + 6) / 14);
       const v = b.velocity;
-      Matter.Body.setVelocity(b, { x: v.x * 0.94, y: v.y * 0.9 - GRAVITY_PER_STEP * BUOYANCY[name] * depth });
+      Matter.Body.setVelocity(b, { x: v.x * 0.94, y: v.y * 0.9 - gravityPerStep * BUOYANCY[name] * depth });
     }
     if (wet) {
       // Roll face-down, slowly: the first ripple of a cartoon drowning.

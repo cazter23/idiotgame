@@ -2,7 +2,7 @@ import Matter from 'matter-js';
 import { CAT, GARY, HALL_MONITOR, POWERS, SYNERGY, TICK_MS } from '../config';
 import type { Gary } from '../gary';
 import type { HallMonitorDef, Pt } from '../level';
-import { audacity, type ReturnVoidDef } from '../levels/mt-audacity';
+import type { PuntTargetSpan } from '../mountains';
 import { LINES } from '../lines';
 import { awardSynergy } from '../synergies';
 import {
@@ -372,12 +372,13 @@ export class WingedHallMonitor implements Hazard {
     Matter.Body.setPosition(this.body, { x: this.x, y: this.y });
   }
 
-  /** Find the nearest Return-to-Sender Void within 320px on the same deck level, if any. */
-  private nearestVoid(): ReturnVoidDef | null {
-    if (!this.ctx.level.audacity) return null;
-    let best: ReturnVoidDef | null = null;
+  /** Find the nearest eviction drop/void span within 320px on the same deck level, if any. */
+  private nearestVoid(): PuntTargetSpan | null {
+    const spans = this.ctx.puntTargetSpans?.() ?? [];
+    if (spans.length === 0) return null;
+    let best: PuntTargetSpan | null = null;
     let bestDist = Infinity;
-    for (const v of audacity.voids) {
+    for (const v of spans) {
       if (Math.abs(v.deckY - this.baseY) > 180) continue;
       const edgeDist = this.x < v.x1 ? v.x1 - this.x : this.x > v.x2 ? this.x - v.x2 : 0;
       if (edgeDist <= 320 && edgeDist < bestDist) {
@@ -400,7 +401,12 @@ export class WingedHallMonitor implements Hazard {
     const distX = Math.abs(dx);
     // Flat, punchy eviction pop scaled so Gary drops squarely into the void center instead of overshooting the far rim.
     const vyMag = Math.min(HALL_MONITOR.puntVy, Math.max(4.4, HALL_MONITOR.puntVy * 0.65));
-    const gPerTick = 0.001 * TICK_MS * TICK_MS;
+    const grav = (this.ctx as { engine?: Matter.Engine }).engine?.gravity ?? this.ctx.world.gravity;
+    const gravityY = grav && Number.isFinite(grav.y * grav.scale) ? grav.y * grav.scale : 0.001;
+    if (gravityY <= 1e-6) {
+      return { vx: dir * HALL_MONITOR.puntVx, vy: -vyMag };
+    }
+    const gPerTick = gravityY * TICK_MS * TICK_MS;
     const deltaY = Math.max(0, v.deckY + 12 - g.y);
     const flightTicks = (vyMag + Math.sqrt(vyMag * vyMag + 2 * gPerTick * deltaY)) / gPerTick;
     const drag = 1 - g.body.frictionAir;

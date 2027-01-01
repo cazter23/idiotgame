@@ -223,10 +223,12 @@ export function clampGamepadCursorSpeed(value: unknown, fallback = 1): number {
 
 /** Normalizes a KeyboardEvent.key into a storable keybind string, or null if reserved/unsupported. */
 export function normalizeKeybind(rawKey: string): string | null {
-  if (!rawKey) return null;
+  if (typeof rawKey !== 'string' || !rawKey) return null;
   const key = rawKey === ' ' ? ' ' : rawKey.toLowerCase();
   if (RESERVED_KEYS.has(key)) return null;
   if (key.length > 16) return null;
+  if (/[&<>"'\u0000-\u001f\u007f]/.test(key)) return null;
+  if (key.length > 1 && !/^[a-z0-9]+$/.test(key)) return null;
   return key;
 }
 

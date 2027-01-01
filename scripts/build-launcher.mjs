@@ -42,6 +42,10 @@ if (probe.error || probe.status !== 0) {
 }
 
 if (!args.has('--no-web')) {
+  const typecheck = spawnSync(process.execPath, ['node_modules/typescript/bin/tsc', '--noEmit'], {
+    stdio: 'inherit',
+  });
+  if (typecheck.status !== 0) process.exit(typecheck.status ?? 1);
   rmSync('dist', { recursive: true, force: true });
   await build({ logLevel: 'warn' });
 }

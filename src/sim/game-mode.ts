@@ -25,11 +25,23 @@ export interface ModeCapabilities {
   readonly dualGary: boolean;
   readonly clampLeftEdge: boolean;
   readonly summaryDelayMs: number | null;
+  /** Enables Sunset Sprint Zeal momentum, Zeal Faith bonus, and Zeal-granting tech. */
+  readonly zealEnabled: boolean;
+  /** Skips the standing post-respawn pause so Gary resumes running immediately. */
+  readonly instantRespawn: boolean;
+  /** Uses the level's deterministic sprint seed (or fallback 1337) when no explicit seed is supplied. */
+  readonly deterministicDefaultSeed: boolean;
+  /** Applies the brisker `SPRINT.noticeFactor` notice-beat multiplier while staying fair. */
+  readonly sprintNoticeFactor: boolean;
+  /** Miracles happen in-stride without stopping Gary to kneel and pray at shrines. */
+  readonly inStrideMiracles: boolean;
+  /** Allows Space / Restart quick-retry immediately after an Iron Gary death. */
+  readonly quickRetryAllowed: boolean;
 }
 
 /** Live simulation services and the private state shared with mode drivers. */
 export interface ModeHost {
-  readonly sim: Pick<Sim, 'level' | 'now' | 'world' | 'terrain' | 'gary' | 'gary2' | 'garys' |
+  readonly sim: Pick<Sim, 'level' | 'now' | 'world' | 'terrain' | 'directors' | 'gary' | 'gary2' | 'garys' |
     'garyForSlot' | 'slotForGary' | 'hazards' | 'powers' | 'events' | 'debug' | 'graves' |
     'ragdoll' | 'ragdoll2' | 'deaths' | 'friendlyFireDeaths' | 'won' | 'wonAt' | 'runTimeMs' | 'message' |
     'inPeril' | 'checkpoint' | 'shrines' | 'emit' | 'addHazard' | 'officialSprint' | 'tainted' |
@@ -41,6 +53,7 @@ export interface ModeHost {
   stopRespawning(): void;
   auditorCrosswind(x: number, y: number, dx: number, dy: number, strength: number, actor: PlayerSlot): void;
   killerAt: Sim['level']['start'] | null;
+  setKillerAt(slot: PlayerSlot, pt: Sim['level']['start'] | null): void;
   summitGroundY: number;
   clearPeril(slot: PlayerSlot, reset: boolean): void;
   withGary<T>(gary: Gary, fn: () => T): T;
@@ -111,13 +124,29 @@ export function modeCapabilities(id: SimModeId, overrides: Partial<Omit<ModeCapa
     dualGary: false,
     clampLeftEdge: false,
     summaryDelayMs: null,
+    zealEnabled: false,
+    instantRespawn: false,
+    deterministicDefaultSeed: false,
+    sprintNoticeFactor: false,
+    inStrideMiracles: false,
+    quickRetryAllowed: false,
     ...overrides,
   };
 }
 
 export const MODE_CAPABILITIES = {
   casual: modeCapabilities('casual', { allowsSoloRecords: true, allowsCareerProgression: true, allowsStoryCinematics: true }),
-  sprint: modeCapabilities('sprint', { allowsSoloRecords: true, allowsCareerProgression: true, allowsStoryCinematics: true }),
+  sprint: modeCapabilities('sprint', {
+    allowsSoloRecords: true,
+    allowsCareerProgression: true,
+    allowsStoryCinematics: true,
+    zealEnabled: true,
+    instantRespawn: true,
+    deterministicDefaultSeed: true,
+    sprintNoticeFactor: true,
+    inStrideMiracles: true,
+    quickRetryAllowed: true,
+  }),
   coop: modeCapabilities('coop', { isLocalMp: true }),
   auditor: modeCapabilities('auditor', { isLocalMp: true, twoRoundMatch: true, summaryDelayMs: 900 }),
   friend: modeCapabilities('friend', { isLocalMp: true, twoRoundMatch: true, clampLeftEdge: true, summaryDelayMs: 900 }),
@@ -153,6 +182,7 @@ const builtInModes: readonly GameModeType[] = [
 
 const registeredModes = new Map(builtInModes.map((mode) => [mode.capabilities.id, mode]));
 export const GAME_MODES: ReadonlyMap<SimModeId, GameModeType> = registeredModes;
+const builtInModeIds = new Set<SimModeId>(builtInModes.map((mode) => mode.capabilities.id));
 
 export function registerGameMode(mode: GameModeType): () => void {
   const id = mode.capabilities.id;
@@ -168,6 +198,16 @@ export function createGameModeDriver(host: ModeHost, opts: SimOptions, level: Le
     const driver = GAME_MODES.get(opts.modeId)?.create(host, opts, level);
     if (!driver) throw new Error(`Game mode could not be launched: ${opts.modeId}`);
     return driver;
+  }
+  // Late-registered expansion modes may be selected via the legacy `mode` string as well.
+  const modeKey = opts.mode as SimModeId | undefined;
+  if (modeKey !== undefined && !builtInModeIds.has(modeKey)) {
+    const descriptor = GAME_MODES.get(modeKey);
+    if (descriptor) {
+      const driver = descriptor.create(host, opts, level);
+      if (!driver) throw new Error(`Game mode could not be launched: ${modeKey}`);
+      return driver;
+    }
   }
   for (const mode of builtInModes) {
     const driver = mode.create(host, opts, level);

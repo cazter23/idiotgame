@@ -9,13 +9,13 @@ import type {
   PowerFxId,
   TetherSkinId,
 } from '../../sim/citations';
+import { DAY_SHIFT_CAMPAIGN } from '../../sim/campaigns';
 import type { CosmeticPreviewPayload } from '../../sim/cosmetic-slots';
 import { LEVELS, getLevel, nextLevel, type GameMode } from '../../sim/level';
 import type { PowerKind } from '../../sim/powers';
 import type { CoopInputConfig, CoopLaunchSetup } from '../coop-input';
 import { getModeUiPolicy } from '../mode-ui-policy';
 import type { Modifiers, Sim } from '../../sim/sim';
-import { CAMPAIGN_ORDER } from '../../sim/progression';
 import { activeBonusChallenges, activeChallenges } from '../challenges';
 import type { LockerFocusTarget } from '../campaign-cta';
 import type { CareerStore } from '../career-store';
@@ -28,6 +28,7 @@ import {
   touchShortcutHelp,
 } from '../power-meta';
 import { formatSprintTime, nextSprintMedal, type SprintMedal } from '../run-records';
+import { escapeHtml } from '../run-summary/helpers';
 import { RunSummary } from '../run-summary';
 import { formatKeyLabel, type GameSettings, type SettingsStore } from '../settings';
 import { SettingsPanel } from '../settings-panel';
@@ -229,7 +230,7 @@ export function keycapsHtml(text: string) {
   return text
     .split(' / ')
     .filter(Boolean)
-    .map((part) => `<kbd class="kbd-cap">${part}</kbd>`)
+    .map((part) => `<kbd class="kbd-cap">${escapeHtml(part)}</kbd>`)
     .join('<span class="kbd-sep">/</span>');
 }
 
@@ -418,7 +419,7 @@ export function buildTitleView(panel: HTMLElement, hooks: PauseHooks, actions: T
     const names = ['First day • Wave to Gary', 'Blunder honey • One live sample', 'Wipeout • Localised blizzard',
       'Sizzle Spa • Gary takes a dip', 'Mirage • Borrow an afternoon', 'Permanent tenure • Turn over'];
     let timer = 0;
-    souvenirButtons = CAMPAIGN_ORDER.map((id, index) => {
+    souvenirButtons = DAY_SHIFT_CAMPAIGN.levelIds.map((id, index) => {
       const show = (activate: boolean) => {
         window.clearTimeout(timer);
         hooks.onSouvenir?.(index, activate);
@@ -587,14 +588,15 @@ export function renderPauseMenu(ctx: PauseMenuContext) {
   const note = falling ? 'am i flying' : sim.gary.target?.kind === 'bear' ? 'i can still see the bear' :
     sim.gary.x > sim.level.sun.x - 500 ? 'i can taste the sun' :
     sim.deaths ? 'pretty easy so far' : 'are we there yet';
-  const escapeHtmlText = (text: string) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;');
+  // Keep literal apostrophes in element text nodes (safe outside attributes) so raw innerHTML label checks stay readable.
+  const modeLabelHtml = escapeHtml(meta.modeLabel).replaceAll('&#39;', "'");
   ui.menu.dataset.stationery = mountain?.posterTheme ?? 'sunny';
   ui.pauseMeta.innerHTML =
     (mountain ? `<div class="pause-postcard" aria-hidden="true">${mountainPoster({ ...mountain, id: 'pause-' + mountain.id })}<div class="kit-note">${note}</div>${fieldGary(ctx.career.equippedSkin, falling)}</div>` : '') +
-    `<span class="pause-mountain-pill">${escapeHtmlText(sim.level.name)}</span> ` +
+    `<span class="pause-mountain-pill">${escapeHtml(sim.level.name)}</span> ` +
     `<span class="pause-meta-sep" aria-hidden="true">·</span> ` +
     `<span class="pause-mode-pill ${sprint ? 'is-sprint' : 'is-casual'}">${modeIcon(sim.mode)}` +
-    `<span>${escapeHtmlText(meta.modeLabel)}</span></span>` +
+    `<span>${modeLabelHtml}</span></span>` +
     (mods.length
       ? ` <span class="pause-mod-tags">${mods.map((name) => `<span class="mod-pill">${name}</span>`).join('')}</span>`
       : '');

@@ -181,7 +181,13 @@ export class AudioLoader {
     if (!ctx) return Promise.resolve(null);
 
     const promise = (async () => {
-      const data = await this.fetchTrack(track);
+      let data: ArrayBuffer | null = null;
+      try {
+        data = await this.fetchTrack(track);
+      } catch (error) {
+        console.warn(`Could not fetch soundtrack "${track}".`, error);
+        return null;
+      }
       if (!data) return null;
       try {
         return await ctx.decodeAudioData(data.slice(0));
@@ -191,6 +197,10 @@ export class AudioLoader {
       }
     })();
     this.trackPromises.set(track, promise);
+    // Failed fetches/decodes must not poison the cache for the rest of the session; the caller can retry.
+    void promise.then((buffer) => {
+      if (!buffer && this.trackPromises.get(track) === promise) this.trackPromises.delete(track);
+    });
     return promise;
   }
 

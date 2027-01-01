@@ -1,13 +1,108 @@
-import { paintKingdom } from './mirage-kingdom';
-import { islandShader, paintIslands } from './sizzle-islands';
-import { paintWinterRange } from './wipeout-range';
-import { paintTimberValley } from './blunder-valley';
 import * as THREE from 'three';
 import type { CustomLookDef, LevelVisualTheme } from '../sim/level';
 import type { WindState } from '../sim/sim';
 import type { Atmosphere } from './atmosphere';
 import { seededRng } from './rng';
 import { resolveTheme, type PanoramaStyle } from './themes';
+
+// Inlined from sizzle-islands.ts so the canvas painter modules split cleanly out of the main bundle.
+const ISLAND_SHADER = /* glsl */ `
+if (uIsland.x >= 0.0) {
+  float climb = uIsland.y;
+  float t = uIsland.z;
+  float heat = smoothstep(.32,.72,climb);
+  vec2 q = vec2(vMapUv.x*2048.0-1110.0,vMapUv.y*640.0-512.0);
+  if (uIsland.x < .5) {
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.08,.027,.11)+diffuseColor.rgb*.36,heat*(1.0-diffuseColor.r));
+    float blast = pow(.5+.5*sin(t*1.3),5.0)*heat;
+    float rise = max(q.y,0.);
+    float drift = rise*(.42+.12*sin(t*.43))+sin(rise*.058-t*.75)*rise*.09;
+    float plume = abs(q.x-drift)/(10.+heat*22.+rise*(.26+.32*heat));
+    float smoke = (1.-smoothstep(.42,1.,plume+.11*sin(rise*.23-t*1.6))) *
+      smoothstep(-3.,6.,q.y)*(1.-smoothstep(28.+heat*80.,87.+heat*110.,rise));
+    vec3 ash = mix(vec3(.96,.84,.68),vec3(.12,.056,.14),smoothstep(.08,.56,climb));
+    diffuseColor.rgb=mix(diffuseColor.rgb,ash,smoke);
+    diffuseColor.a=max(diffuseColor.a,smoke*.86);
+    float glow = exp(-length(q*vec2(.8,1.))/(24.+41.*heat+blast*22.));
+    diffuseColor.rgb+=vec3(1.,.25,.019)*glow*(.31+heat+blast);
+    diffuseColor.a=max(diffuseColor.a,glow*heat);
+    // Short ballistic trails above the rim, confined to the distant cone.
+    if (rise>0. && abs(q.x)<135. && heat>0. && t>0.) {
+      float lane=floor(q.x/11.);
+      float age=fract(t*.53+sin(lane*37.)*28.);
+      float height=(1.-abs(lane)*.076)*(72.+blast*52.);
+      float trail=abs(rise-4.*age*(1.-age)*height);
+      float spark=(1.-smoothstep(0.,6.,trail))*(1.-smoothstep(.06,.2,abs(fract(q.x/11.)-.5)));
+      diffuseColor.rgb+=vec3(1.,.55,.12)*spark*heat;
+      diffuseColor.a=max(diffuseColor.a,spark*heat);
+    }
+  } else if (uIsland.x < 1.5) {
+    // Short reflections break up the surface without drawing continuous stripes
+    // across the screen. The lake has a darker shelf at its distant shore.
+    float ripple=sin(q.y*.57+t*.82+sin(q.x*.074+q.y*.19));
+    float glint=smoothstep(.82,1.,ripple)*smoothstep(.4,.96,cos(q.x*.046+q.y*.59-t*.51));
+    float channel=sin(q.y*.09+sin(q.x*.016+t*.2)+sin(q.x*.028-q.y*.05));
+    float bank=-151.+7.*sin(q.x*.012)+3.*sin(q.x*.043);
+    vec3 lake=mix(vec3(.32,.024,.039),vec3(.75,.096,.024),smoothstep(-.84,.7,channel));
+    lake=mix(lake,vec3(.095,.035,.09),smoothstep(bank-18.,bank,q.y));
+    diffuseColor.a*=1.-heat*smoothstep(bank-1.,bank+2.,q.y);
+    diffuseColor.rgb=mix(diffuseColor.rgb,lake,heat)+vec3(.29,.17,.08)*glint;
+  } else {
+    // Replace the treeline with an uneven rim of basalt and distant lava falls.
+    float ridgeX=fract(vMapUv.x)*6.283185;
+    float ridge=-209.+38.*sin(5.*ridgeX)+23.*cos(9.*ridgeX)+7.*floor(1.6*sin(37.*ridgeX));
+    float rock=1.-smoothstep(ridge-1.,ridge+1.,q.y);
+    float drops=sin(13.*ridgeX+.02*sin(q.y*.08));
+    vec3 wall=vec3(.064,.021,.071)+.019*sin(68.*ridgeX);
+    if(drops>.992) wall+=vec3(.64,.12,.02)*(.86+.14*sin(q.y*.13-t*3.));
+    diffuseColor.rgb=mix(diffuseColor.rgb,wall,heat);
+    diffuseColor.a=mix(diffuseColor.a,rock,heat);
+  }
+}`;
+
+type AsyncPanoramaStyle = 'autumn' | 'glacier' | 'desert' | 'volcanic';
+type PanoramaPainter = (ctx: CanvasRenderingContext2D, layer: number, random: () => number) => void;
+
+const ASYNC_PAINTER_LOADERS: Readonly<Record<AsyncPanoramaStyle, () => Promise<PanoramaPainter>>> = {
+  autumn: async () => (await import('./blunder-valley')).paintTimberValley,
+  glacier: async () => (await import('./wipeout-range')).paintWinterRange,
+  desert: async () => {
+    const { paintKingdom } = await import('./mirage-kingdom');
+    return (ctx, layer) => paintKingdom(ctx, layer);
+  },
+  volcanic: async () => (await import('./sizzle-islands')).paintIslands,
+};
+
+function isAsyncStyle(style: PanoramaStyle): style is AsyncPanoramaStyle {
+  return style in ASYNC_PAINTER_LOADERS;
+}
+
+const disposedPanoramaTextures = new WeakSet<THREE.CanvasTexture>();
+const paintedAsyncStyles = new Set<AsyncPanoramaStyle>();
+const pendingAsyncPainters = new Map<AsyncPanoramaStyle, Promise<PanoramaPainter>>();
+
+function makeBlankPanoramaTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 2048;
+  canvas.height = 640;
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = THREE.RepeatWrapping;
+  map.addEventListener('dispose', () => disposedPanoramaTextures.add(map));
+  return map;
+}
+
+function loadAsyncPainter(style: AsyncPanoramaStyle): Promise<PanoramaPainter> {
+  let promise = pendingAsyncPainters.get(style);
+  if (!promise) {
+    promise = ASYNC_PAINTER_LOADERS[style]().catch((err) => {
+      if (pendingAsyncPainters.get(style) === promise) pendingAsyncPainters.delete(style);
+      throw err;
+    });
+    pendingAsyncPainters.set(style, promise);
+  }
+  return promise;
+}
 
 const WHITE_COLOR = new THREE.Color(0xffffff);
 
@@ -95,14 +190,6 @@ function paint(layer: 0 | 1 | 2, style: PanoramaStyle) {
       ctx.fillStyle = valleyMist;
       ctx.fillRect(0, near ? 445 : 375, 2048, 240);
     }
-  } else if (style === 'autumn') {
-    paintTimberValley(ctx, layer, random);
-  } else if (style === 'glacier') {
-    paintWinterRange(ctx, layer, random);
-  } else if (style === 'desert') {
-    paintKingdom(ctx, layer);
-  } else if (style === 'volcanic') {
-    paintIslands(ctx, layer, random);
   } else if (style === 'celestial') {
     if (layer === 0) {
       // Distant stepped towers disappear into the cloud sea below the campus.
@@ -215,13 +302,21 @@ function paint(layer: 0 | 1 | 2, style: PanoramaStyle) {
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
   map.wrapS = THREE.RepeatWrapping;
+  map.addEventListener('dispose', () => disposedPanoramaTextures.add(map));
   return map;
 }
 
 function getPanoramaTextures(style: PanoramaStyle): readonly [THREE.CanvasTexture, THREE.CanvasTexture, THREE.CanvasTexture] {
   let triplet = panoramaTexCache.get(style);
+  if (triplet && triplet.some((tex) => disposedPanoramaTextures.has(tex))) {
+    panoramaTexCache.delete(style);
+    if (isAsyncStyle(style)) paintedAsyncStyles.delete(style);
+    triplet = undefined;
+  }
   if (!triplet) {
-    triplet = [paint(0, style), paint(1, style), paint(2, style)];
+    triplet = isAsyncStyle(style)
+      ? [makeBlankPanoramaTexture(), makeBlankPanoramaTexture(), makeBlankPanoramaTexture()]
+      : [paint(0, style), paint(1, style), paint(2, style)];
     panoramaTexCache.set(style, triplet);
   }
   return triplet;
@@ -330,6 +425,8 @@ export class Panorama {
   private stormFront: THREE.Mesh;
   private auroraAllowed = true;
   private reducedMotion = false;
+  private styleGen = 0;
+  private disposed = false;
 
   constructor(scene: THREE.Scene) {
     const initialMaps = getPanoramaTextures('sunny');
@@ -358,7 +455,7 @@ export class Panorama {
               float shimmer = sin(vMapUv.y * 340.0 + uHeat * 3.0 + sin(vMapUv.x * 120.0));
               diffuseColor = vec4(diffuse, opacity) * texture2D(map, vMapUv + vec2(0.00026 * shimmer, 0.0));
             }
-            ${islandShader}
+            ${ISLAND_SHADER}
             // Preserve soft distant volcanic glow while letting atmospheric perspective push the panorama far back!
             float glowKeep = smoothstep(0.35, 0.85, diffuseColor.r - diffuseColor.b * 0.85);
             diffuseColor.rgb = mix(diffuseColor.rgb, uFogColor, uHaze * (1.0 - glowKeep * 0.48));`,
@@ -633,6 +730,33 @@ export class Panorama {
     this.lastAuroraT = null;
   }
 
+  private ensureAsyncStylePainted(
+    style: AsyncPanoramaStyle,
+    triplet: readonly [THREE.CanvasTexture, THREE.CanvasTexture, THREE.CanvasTexture],
+    gen: number,
+  ) {
+    if (paintedAsyncStyles.has(style)) return;
+    void loadAsyncPainter(style)
+      .then((painter) => {
+        if (this.disposed || gen !== this.styleGen || this.currentStyle !== style) return;
+        if (triplet.some((tex) => disposedPanoramaTextures.has(tex))) return;
+        if (paintedAsyncStyles.has(style)) return;
+        for (const layer of [0, 1, 2] as const) {
+          const tex = triplet[layer];
+          const canvas = tex.image as HTMLCanvasElement | undefined;
+          const ctx = canvas?.getContext?.('2d');
+          if (!ctx) continue;
+          ctx.clearRect(0, 0, canvas!.width, canvas!.height);
+          painter(ctx, layer, seededRng(STYLE_SEEDS[style] + layer));
+          tex.needsUpdate = true;
+        }
+        paintedAsyncStyles.add(style);
+      })
+      .catch(() => {
+        // Keep blank placeholder textures on transient chunk load failure; next switch can retry.
+      });
+  }
+
   update(
     camera: THREE.PerspectiveCamera,
     a: Atmosphere,
@@ -640,16 +764,21 @@ export class Panorama {
     theme: LevelVisualTheme = 'sunny',
     themeOverrides?: CustomLookDef,
   ) {
+    if (this.disposed) return;
     const profile = resolveTheme(theme, themeOverrides);
     const style = profile.panorama.style;
     const hideAll = style === 'none';
     if (!hideAll && style !== this.currentStyle) {
       this.currentStyle = style;
+      this.styleGen++;
       this.baseCamY = null;
       const maps = getPanoramaTextures(style);
       for (let i = 0; i < 3; i++) {
         this.layers[i].material.map = maps[i];
         this.layers[i].material.needsUpdate = true;
+      }
+      if (isAsyncStyle(style)) {
+        this.ensureAsyncStylePainted(style, maps, this.styleGen);
       }
     }
     if (this.baseCamY === null) this.baseCamY = camera.position.y;
@@ -807,6 +936,8 @@ export class Panorama {
   }
 
   dispose() {
+    this.disposed = true;
+    this.styleGen++;
     for (const plane of this.layers) {
       plane.geometry.dispose();
       plane.material.dispose();
@@ -902,5 +1033,12 @@ export class Flurries {
       this.positions.setXYZ(i, x, y, -2 - (i % 13));
     }
     this.positions.needsUpdate = true;
+  }
+
+  dispose() {
+    this.flakes.geometry.dispose();
+    this.flakes.material.map?.dispose();
+    this.flakes.material.dispose();
+    this.flakes.removeFromParent();
   }
 }

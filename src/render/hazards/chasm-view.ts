@@ -329,6 +329,9 @@ export const CHASM_VIEW: HazardView<Chasm> = {
       rightMesh.position.x = -halfW * 0.5;
       rightLeaf.add(rightMesh);
 
+      const leafOutline = leftMesh.getObjectByName('outline');
+      if (leafOutline instanceof THREE.Mesh) disposables.push(leafOutline.geometry);
+
       root.add(leftLeaf, rightLeaf);
     }
 

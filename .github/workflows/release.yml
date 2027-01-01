@@ -34,6 +34,8 @@ jobs:
         run: cd launcher && go test -v ./...
       - name: Package release archives
         run: |
+          set -euo pipefail
+          shopt -s nullglob
           mkdir -p release
           cd dist-launcher
           for f in keep-gary-alive-windows-*.exe; do zip -q "../release/${f%.exe}.zip" "$f"; done

@@ -1,8 +1,5 @@
-import { Studio } from './audacity/studio';
-import { buildDecks, buildCloudCity } from './audacity/campus';
 import * as THREE from 'three';
 import type { ChasmDef, IceZoneDef, PlatformDef, PlatformStyle, PondDef, Pt } from '../sim/level';
-import { blunder } from '../sim/levels/mt-blunder';
 import type { Sim } from '../sim/sim';
 import { splitPolylineAtIce } from '../sim/terrain';
 import { BACK_Z, FRONT_Z, fromX, fromY, toLen, toX, toY } from './coords';
@@ -11,6 +8,8 @@ import { cliffPrint } from './cliff';
 import { BiomeMap, patchNoise } from './biomes';
 import { meadow, type GrassUniforms } from './meadow';
 import { part, toonVertexColors } from './materials';
+import type { SimXSpan, TerrainChasmCutout, TerrainWaterCutout } from './mountain-presentation';
+import { getActiveMountainPresentations } from './mountain-views';
 import { seededRng } from './rng';
 import { resolveTheme } from './themes';
 
@@ -141,6 +140,26 @@ function surfaceTopAt(sim: Sim, path: Pt[], chasms: readonly ChasmDef[], simX: n
   return sim.terrain.heightAt(THREE.MathUtils.clamp(simX, path[0].x, path[path.length - 1].x));
 }
 
+interface ResolvedTerrainCutouts {
+  readonly waterBasins: readonly TerrainWaterCutout[];
+  readonly chasmPits: readonly TerrainChasmCutout[];
+  readonly skipLipSpans: readonly SimXSpan[];
+}
+
+function collectTerrainCutouts(sim: Sim): ResolvedTerrainCutouts {
+  const waterBasins: TerrainWaterCutout[] = [];
+  const chasmPits: TerrainChasmCutout[] = [];
+  const skipLipSpans: SimXSpan[] = [];
+  for (const p of getActiveMountainPresentations(sim)) {
+    const c = p.terrainCutouts;
+    if (!c) continue;
+    waterBasins.push(...c.waterBasins);
+    chasmPits.push(...c.chasmPits);
+    skipLipSpans.push(...c.skipLipSpans);
+  }
+  return { waterBasins, chasmPits, skipLipSpans };
+}
+
 /** Colour by face + clean world-space planar UVs for painterly terrain texture. */
 function paintTerrainGeometry(
   ng: THREE.ExtrudeGeometry,
@@ -149,6 +168,7 @@ function paintTerrainGeometry(
   path: Pt[],
   ponds: readonly PondDef[],
   chasms: readonly ChasmDef[],
+  cutouts: ResolvedTerrainCutouts,
 ) {
   const pos = ng.attributes.position;
   const nor = ng.attributes.normal;
@@ -269,17 +289,14 @@ function paintTerrainGeometry(
     const midSimY = fromY((pos.getY(i) + pos.getY(i + 1) + pos.getY(i + 2)) / 3);
     const inPond =
       ponds.some((p) => midSimX > p.x1 - 2 && midSimX < p.x2 + 2 && midSimY > p.surfaceY - 8) ||
-      (!!sim.level.blunder &&
-        ((midSimX > blunder.barrel.creek.x1 - 2 && midSimX < blunder.barrel.creek.x2 + 2 && midSimY > blunder.barrel.creek.surfaceY - 12) ||
-          (midSimX > blunder.flume.gapX1 - 6 && midSimX < blunder.flume.gapX2 + 6 && midSimY > 4175) ||
-          (midSimX > blunder.flume.splashPond.x1 - 2 &&
-            midSimX < blunder.flume.splashPond.x2 + 2 &&
-            midSimY > blunder.flume.splashPond.surfaceY - 8)));
+      cutouts.waterBasins.some(
+        (w) => midSimX > w.x1 - w.facePadX && midSimX < w.x2 + w.facePadX && midSimY > w.faceMinY,
+      );
     const inChasm =
       chasms.some((ch) => midSimX > ch.x1 - 2 && midSimX < ch.x2 + 2 && midSimY > ch.topY + 10) ||
-      (!!sim.level.blunder &&
-        ((midSimX > blunder.bridge.x1 - 2 && midSimX < blunder.bridge.x2 + 2 && midSimY > 3950) ||
-          (midSimX > blunder.lookout.gorgeX1 - 2 && midSimX < blunder.lookout.gorgeX2 + 2 && midSimY > 3690)));
+      cutouts.chasmPits.some(
+        (ch) => midSimX > ch.x1 - ch.facePadX && midSimX < ch.x2 + ch.facePadX && midSimY > ch.faceMinY,
+      );
     for (let j = 0; j < 3; j++) {
       const x = pos.getX(i + j);
       const y = pos.getY(i + j);
@@ -314,23 +331,16 @@ function paintTerrainGeometry(
             c.lerp(bedTint, edge * (0.45 * (1 - vFade * 0.6)));
           }
         }
-        if (sim.level.blunder) {
-          const blunderWaterBasins: readonly [number, number, number, number][] = [
-            [blunder.barrel.creek.x1, blunder.barrel.creek.x2, blunder.barrel.creek.surfaceY, blunder.barrel.creek.floorY],
-            [blunder.flume.gapX1, blunder.flume.gapX2, 4195, blunder.flume.gapFloorY],
-            [blunder.flume.splashPond.x1, blunder.flume.splashPond.x2, blunder.flume.splashPond.surfaceY, blunder.flume.splashPond.floorY],
-          ];
-          for (const [x1, x2, surfY, botY] of blunderWaterBasins) {
-            if (sx >= x1 - 65 && sx <= x2 + 65 && sy > surfY - 28 && sy <= botY + 140) {
-              const edge = Math.min(ramp(sx, x1 - 65, x1 + 30), 1 - ramp(sx, x2 - 30, x2 + 65));
-              const vFade = 1 - ramp(sy, botY + 20, botY + 140);
-              const bedTint = shade > 0.5 ? pondBedA : pondBedB;
-              c.lerp(bedTint, edge * vFade * 0.52);
-            }
+        for (const w of cutouts.waterBasins) {
+          if (sx >= w.x1 - 65 && sx <= w.x2 + 65 && sy > w.surfaceY - 28 && sy <= w.floorY + 140) {
+            const edge = Math.min(ramp(sx, w.x1 - 65, w.x1 + 30), 1 - ramp(sx, w.x2 - 30, w.x2 + 65));
+            const vFade = 1 - ramp(sy, w.floorY + 20, w.floorY + 140);
+            const bedTint = shade > 0.5 ? pondBedA : pondBedB;
+            c.lerp(bedTint, edge * vFade * 0.52);
           }
         }
-        // Soften vertical chasm & gorge cliff seams on Sunny Foothills and Mt. Blunder.
-        if (sim.level.sunny || sim.level.blunder) {
+        // Soften vertical chasm & gorge cliff seams on Sunny Foothills and carved mountain pits.
+        if (sim.level.sunny || cutouts.chasmPits.length > 0) {
           for (const ch of chasms) {
             if (sx >= ch.x1 - 48 && sx <= ch.x2 + 48 && sy > ch.topY - 12 && sy <= ch.floorY + 120) {
               const nearEdge = Math.min(ramp(sx, ch.x1 - 48, ch.x1 + 8), 1 - ramp(sx, ch.x2 - 8, ch.x2 + 48));
@@ -338,18 +348,11 @@ function paintTerrainGeometry(
               c.lerp(darkWall, nearEdge * 0.42);
             }
           }
-          if (sim.level.blunder) {
-            const surfacePits: readonly [number, number, number, number][] = [
-              [blunder.bridge.x1, blunder.bridge.x2, Math.min(blunder.bridge.leftY, blunder.bridge.rightY), blunder.bridge.floorY],
-              [blunder.flume.gapX1, blunder.flume.gapX2, 4150, blunder.flume.gapFloorY],
-              [blunder.lookout.gorgeX1, blunder.lookout.gorgeX2, 3660, blunder.lookout.gorgeFloorY],
-            ];
-            for (const [x1, x2, topY, floorY] of surfacePits) {
-              if (sx >= x1 - 48 && sx <= x2 + 48 && sy > topY - 14 && sy <= floorY + 130) {
-                const nearEdge = Math.min(ramp(sx, x1 - 48, x1 + 10), 1 - ramp(sx, x2 - 10, x2 + 48));
-                const darkWall = shade > 0.5 ? chasmFloorA : chasmFloorB;
-                c.lerp(darkWall, nearEdge * 0.48);
-              }
+          for (const ch of cutouts.chasmPits) {
+            if (sx >= ch.x1 - 48 && sx <= ch.x2 + 48 && sy > ch.topY - 14 && sy <= ch.floorY + 130) {
+              const nearEdge = Math.min(ramp(sx, ch.x1 - 48, ch.x1 + 10), 1 - ramp(sx, ch.x2 - 10, ch.x2 + 48));
+              const darkWall = shade > 0.5 ? chasmFloorA : chasmFloorB;
+              c.lerp(darkWall, nearEdge * 0.48);
             }
           }
         }
@@ -377,6 +380,7 @@ function buildTerrainGeometry(
   path: Pt[],
   ponds: readonly PondDef[],
   chasms: readonly ChasmDef[],
+  cutouts: ResolvedTerrainCutouts,
 ): THREE.ExtrudeGeometry {
   const maxSurfaceY = path.reduce((max, p) => Math.max(max, p.y), 3000);
   const bottomPx = Math.max(3900, maxSurfaceY + 900);
@@ -388,7 +392,7 @@ function buildTerrainGeometry(
   const ng = new THREE.ExtrudeGeometry(shape, { depth: DEPTH, bevelEnabled: false, steps: 16 });
   ng.translate(0, 0, BACK_Z);
   ng.computeVertexNormals();
-  paintTerrainGeometry(ng, sim, biomes, path, ponds, chasms);
+  paintTerrainGeometry(ng, sim, biomes, path, ponds, chasms, cutouts);
   return ng;
 }
 
@@ -411,6 +415,7 @@ function buildTerrainLip(
   pts: Pt[],
   ponds: readonly PondDef[],
   chasms: readonly ChasmDef[],
+  skipLipSpans: readonly SimXSpan[],
   group: THREE.Group,
   onDispose: OnDispose,
 ) {
@@ -434,16 +439,7 @@ function buildTerrainLip(
     const midX = (a.x + b.x) / 2;
     if (ponds.some((p) => midX > p.x1 && midX < p.x2)) continue;
     if (chasms.some((ch) => midX > ch.x1 && midX < ch.x2)) continue;
-    if (
-      sim.level.blunder &&
-      ((midX > blunder.barrel.creek.x1 && midX < blunder.barrel.creek.x2) ||
-        (midX > blunder.bridge.x1 && midX < blunder.bridge.x2) ||
-        (midX > blunder.flume.gapX1 && midX < blunder.flume.gapX2) ||
-        (midX > blunder.flume.splashPond.x1 && midX < blunder.flume.splashPond.x2) ||
-        (midX > blunder.lookout.gorgeX1 && midX < blunder.lookout.gorgeX2))
-    ) {
-      continue;
-    }
+    if (skipLipSpans.some((s) => midX > s.x1 && midX < s.x2)) continue;
     const segIce = sim.terrain.isIceAt(midX) && !(sim.winter && sim.terrain.isPowderAt(midX));
     const ax = toX(a.x);
     const ay = toY(a.y);
@@ -521,6 +517,7 @@ function buildIceSheen(
   pts: readonly Pt[],
   ponds: readonly PondDef[],
   chasms: readonly ChasmDef[],
+  skipLipSpans: readonly SimXSpan[],
   group: THREE.Group,
   onDispose: OnDispose,
 ) {
@@ -533,16 +530,7 @@ function buildIceSheen(
     const midX = (a.x + b.x) / 2;
     if (ponds.some((p) => midX > p.x1 && midX < p.x2)) continue;
     if (chasms.some((ch) => midX > ch.x1 && midX < ch.x2)) continue;
-    if (
-      sim.level.blunder &&
-      ((midX > blunder.barrel.creek.x1 && midX < blunder.barrel.creek.x2) ||
-        (midX > blunder.bridge.x1 && midX < blunder.bridge.x2) ||
-        (midX > blunder.flume.gapX1 && midX < blunder.flume.gapX2) ||
-        (midX > blunder.flume.splashPond.x1 && midX < blunder.flume.splashPond.x2) ||
-        (midX > blunder.lookout.gorgeX1 && midX < blunder.lookout.gorgeX2))
-    ) {
-      continue;
-    }
+    if (skipLipSpans.some((s) => midX > s.x1 && midX < s.x2)) continue;
     if (!sim.terrain.isIceAt(midX) || (sim.winter && sim.terrain.isPowderAt(midX))) continue;
     appendIceSegment(pos, uvs, toX(a.x), toY(a.y), toX(b.x), toY(b.y));
   }
@@ -1360,16 +1348,15 @@ export function buildTerrain(
     iceZones,
   );
   if (sim.level.audacity) {
-    const studio = new Studio(group, onDispose);
-    buildCloudCity(studio);
-    buildDecks(studio, pts);
+    // Cloud city and sky-island decks are built lazily inside AudacityView so audacity/campus stays out of index.js.
     buildPlatforms(sim, sim.level.platforms ?? [], group, onDispose);
     return { cliff: null, meadowMesh: null };
   }
+  const cutouts = collectTerrainCutouts(sim);
   const ponds = [...sim.level.ponds, ...(sim.level.lavaPits ?? []), ...(sim.level.quicksands ?? [])];
   const chasms = sim.level.chasms;
 
-  const ng = buildTerrainGeometry(sim, biomes, pts, path, ponds, chasms);
+  const ng = buildTerrainGeometry(sim, biomes, pts, path, ponds, chasms, cutouts);
   const terrainMat = toonVertexColors(getTerrainTexture());
   const mesh = new THREE.Mesh(ng, terrainMat);
   mesh.receiveShadow = true;
@@ -1379,8 +1366,8 @@ export function buildTerrain(
     () => terrainMat.dispose(),
   );
 
-  buildTerrainLip(sim, biomes, pts, ponds, chasms, group, onDispose);
-  if (iceZones.length > 0) buildIceSheen(sim, pts, ponds, chasms, group, onDispose);
+  buildTerrainLip(sim, biomes, pts, ponds, chasms, cutouts.skipLipSpans, group, onDispose);
+  if (iceZones.length > 0) buildIceSheen(sim, pts, ponds, chasms, cutouts.skipLipSpans, group, onDispose);
   if (sim.level.platforms && sim.level.platforms.length > 0) {
     buildPlatforms(sim, sim.level.platforms, group, onDispose);
   }

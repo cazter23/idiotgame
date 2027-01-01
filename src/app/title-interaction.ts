@@ -636,6 +636,7 @@ export class TitleController {
       view === 'settings' ||
       view === 'community' ||
       view === 'leaderboard' ||
+      view === 'coop' ||
       view === 'archives' ||
       Boolean(document.querySelector('dialog[open]'));
     if (covered && Number.isFinite(this.titleFrame)) {

@@ -17,6 +17,7 @@ import {
   type CoopInputMode,
   type LocalMpMode,
 } from './coop-input';
+import { getLocalMpModeDescriptor, LOCAL_MP_MODES } from './mode-ui-policy';
 
 export interface CoopLobbyStartRequest {
   mode: LocalMpMode;
@@ -57,13 +58,6 @@ function button(cls: string, label: string, parent: HTMLElement, onClick: () => 
   btn.addEventListener('click', onClick);
   return btn;
 }
-
-const assignments = [
-  ['coop', 'Committee of Gods', 'Co-op · Save Gary together', 'two gods? i must be important', 'Co-op'],
-  ['auditor', "The Auditor's Shift", '1v1 · Save vs. sabotage', 'i ate the paperwork', '1v1 Sabotage'],
-  ['friend', 'Keep Your Friend Alive', '1v1 · One of you plays Gary', 'i get to be me!', '1v1 Chaos'],
-  ['doubleBooking', 'Double Booking', 'Race · Two Garys, one summit', 'he looks just like me!', '1v1 Race'],
-] as const;
 
 const insignia: Record<LocalMpMode, string> = {
   coop: `<g transform="rotate(-22 30 30)">
@@ -272,10 +266,11 @@ export class CoopLobby {
                     : null
         : null;
     this.body.replaceChildren();
+    const activeMode = getLocalMpModeDescriptor(this.mpMode);
     const isAuditor = this.mpMode === 'auditor';
     const isFriend = this.mpMode === 'friend';
     const isDoubleBooking = this.mpMode === 'doubleBooking';
-    const isPvp = isAuditor || isFriend;
+    const isPvp = activeMode.isPvp;
     const coop = this.getConfig();
     const auditorCfg = this.getAuditorShiftConfig();
     const friendCfg = this.getFriendModeConfig();
@@ -283,13 +278,7 @@ export class CoopLobby {
     const mapping = resolveCoopInputMapping(input);
     const selectedLevel = getLevel(this.selectedLevelId);
     this.root.dataset.mpMode = this.mpMode;
-    this.startButton.textContent = isAuditor
-      ? "Start Auditor's Shift"
-      : isFriend
-        ? 'Start Friend Shift'
-        : isDoubleBooking
-          ? 'Start Double Booking'
-          : 'Start Co-Op Climb';
+    this.startButton.textContent = activeMode.startButtonLabel;
 
     const header = el('div', 'coop-lobby-head', this.body);
     const title = el('div', '', header);
@@ -303,33 +292,27 @@ export class CoopLobby {
     modeSection.dataset.section = 'mode';
     el('h3', 'coop-section-title', modeSection).textContent = 'Assignment';
     const modeRow = el('div', 'coop-mode-row', modeSection);
-    for (const [id, label, sub, line, vibe] of assignments) {
-      if (this.mpMode === id) el('span', 'coop-speech', mascot).textContent = line;
+    for (const desc of LOCAL_MP_MODES) {
+      if (this.mpMode === desc.id) el('span', 'coop-speech', mascot).textContent = desc.tagline;
       const btn = button('coop-choice-btn coop-mode-btn', '', modeRow, () => {
-        if (this.mpMode === id) return;
-        this.mpMode = id;
+        if (this.mpMode === desc.id) return;
+        this.mpMode = desc.id;
         this.opts.onCue('paper');
         this.render();
       });
-      btn.dataset.mpMode = id;
+      btn.dataset.mpMode = desc.id;
       const art = el('span', 'coop-art', btn);
       art.setAttribute('aria-hidden', 'true');
-      art.innerHTML = modeArt(id);
-      el('span', 'coop-mode-label', btn).textContent = label;
+      art.innerHTML = modeArt(desc.id);
+      el('span', 'coop-mode-label', btn).textContent = desc.label;
       const tag = el('span', 'coop-vibe-tag', btn);
-      tag.textContent = vibe;
-      el('small', '', btn).textContent = sub;
-      btn.setAttribute('aria-pressed', String(this.mpMode === id));
+      tag.textContent = desc.badge;
+      el('small', '', btn).textContent = desc.subtitle;
+      btn.setAttribute('aria-pressed', String(this.mpMode === desc.id));
     }
 
     const form = el('div', 'coop-form', this.body);
-    el('p', 'coop-brief', form).textContent = isAuditor
-      ? 'Sabotage Gary on their watch. Trade jobs after round one. Fewest deaths as Guardian wins.'
-      : isFriend
-        ? 'As Gary, dive into trouble. As Guardian, keep him alive. Swap jobs after round one.'
-        : isDoubleBooking
-          ? 'First Gary to the finish wins. You each get your own Faith, but powers hit both Garys.'
-          : 'Two junior gods. One climber who thinks bears are for hugging. Keep him alive together.';
+    el('p', 'coop-brief', form).textContent = activeMode.brief;
 
     if (isDoubleBooking || isPvp) {
       const shiftSection = el('section', 'coop-section', form);

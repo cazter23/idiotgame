@@ -34,7 +34,7 @@ export function openArchives(
   registry: CinematicRegistry,
   records: RecordsByLevel,
   sprint: SprintRecordsByLevel,
-  replay: (ids: readonly string[], done: (failed?: boolean) => void) => void,
+  replay: (ids: readonly string[], done: (failed?: boolean, cancelled?: boolean) => void) => void,
   paperCue: () => void,
   { drawing, leaflet, snapshot }: Record<'drawing' | 'leaflet' | 'snapshot', (ctx: CanvasRenderingContext2D) => void>,
 ) {
@@ -473,9 +473,15 @@ export function openArchives(
       const position = body.scrollTop;
       replaying = true;
       file.close();
-      replay(key === 'playlist' ? playable : [key], failed => {
+      replay(key === 'playlist' ? playable : [key], (failed, cancelled) => {
         if (!file.isConnected) return;
         replaying = false;
+        if (cancelled) {
+          forgetPhoto();
+          file.remove();
+          if (origin instanceof HTMLElement) origin.focus();
+          return;
+        }
         file.showModal();
         if (failed) {
           body.querySelector('.archive-ff-toolbar')?.insertAdjacentHTML(

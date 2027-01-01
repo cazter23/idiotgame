@@ -1,5 +1,5 @@
 import Matter from 'matter-js';
-import { CAT, GARY, SUN_PENDULUM, SYNERGY, TICK_MS } from '../config';
+import { CAT, GARY, POWERS, SUN_PENDULUM, SYNERGY, TICK_MS } from '../config';
 import type { Pt, SunPendulumDef } from '../level';
 import type { Gary } from '../gary';
 import { CAUSES, LINES } from '../lines';
@@ -158,6 +158,24 @@ export class SunPendulum implements Hazard {
 
   owns(body: Matter.Body): boolean {
     return body === this.bobBody;
+  }
+
+  gustAt(
+    now: number,
+    x: number,
+    y: number,
+    dx: number,
+    _dy: number,
+    strength: number,
+    opts?: { auditor?: boolean },
+  ): void {
+    if (this.removed) return;
+    if (Math.hypot(x - this.bobX, y - this.bobY) > POWERS.gust.radius + this.bobRadius * 0.65) return;
+    if (this.frozen) {
+      if (!opts?.auditor) this.bankImpulse(dx >= 0 ? 1 : -1, 'gust');
+    } else if (strength >= SUN_PENDULUM.gustStallStrength) {
+      this.stall(now);
+    }
   }
 
   /** Bank Kinetic impulse from a Gust or Sky Boulder while the pendulum is Chrono-frozen. */

@@ -16,6 +16,8 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"regexp"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -41,10 +43,14 @@ func registerTypes() {
 		".json":  "application/json",
 		".mp3":   "audio/mpeg",
 		".wav":   "audio/wav",
+		".ogg":   "audio/ogg",
 		".glb":   "model/gltf-binary",
 		".woff2": "font/woff2",
 		".ttf":   "font/ttf",
 		".png":   "image/png",
+		".jpg":   "image/jpeg",
+		".jpeg":  "image/jpeg",
+		".webp":  "image/webp",
 		".ico":   "image/x-icon",
 		".svg":   "image/svg+xml",
 		".wasm":  "application/wasm",
@@ -54,34 +60,61 @@ func registerTypes() {
 	}
 }
 
-// gameHandler serves the embedded build. Assets are fingerprinted or static so they may be cached for the session;
-// index.html itself is never cached so a new release is never hidden behind an old page.
+var viteHashedBundle = regexp.MustCompile(`-[A-Za-z0-9_-]{8}\.[A-Za-z0-9]+$`)
+
+// cacheControlFor only long-caches Vite's content-hashed top-level bundles; unhashed public/assets files
+// must revalidate so a launcher upgrade never serves stale audio, models, or posters.
+func cacheControlFor(urlPath string) string {
+	const prefix = "/assets/"
+	if strings.HasPrefix(urlPath, prefix) {
+		name := urlPath[len(prefix):]
+		if !strings.Contains(name, "/") && viteHashedBundle.MatchString(name) {
+			return "public, max-age=3600"
+		}
+	}
+	return "no-cache"
+}
+
+// gameHandler serves the embedded build.
 func gameHandler() (http.Handler, error) {
 	root, err := fs.Sub(gameFiles, "game")
 	if err != nil {
 		return nil, err
 	}
+	return newGameHandler(root)
+}
+
+func newGameHandler(root fs.FS) (http.Handler, error) {
 	if _, err := fs.Stat(root, "index.html"); err != nil {
 		return nil, errors.New("this build has no game inside it (launcher/game/index.html is missing): run `npm run build:launcher`")
 	}
 	files := http.FileServer(http.FS(root))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Referrer-Policy", "no-referrer")
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		if len(r.URL.Path) > len("/assets/") && r.URL.Path[:len("/assets/")] == "/assets/" {
-			w.Header().Set("Cache-Control", "public, max-age=3600")
-		} else {
-			w.Header().Set("Cache-Control", "no-cache")
-		}
+		w.Header().Set("Cache-Control", cacheControlFor(r.URL.Path))
 		files.ServeHTTP(w, r)
 	}), nil
+}
+
+func validatePort(port int) error {
+	if port < 0 || port > 65535 {
+		return fmt.Errorf("invalid port %d: must be 0 (default/auto) or 1-65535", port)
+	}
+	return nil
 }
 
 // listen binds the game server on 127.0.0.1. Port 0 tries defaultPort first so saves survive restarts,
 // falling back to any free port only if defaultPort is already busy. An explicit port must bind exactly or fail.
 func listen(port int) (net.Listener, error) {
+	if err := validatePort(port); err != nil {
+		return nil, err
+	}
 	if port > 0 {
 		return net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
 	}
@@ -98,6 +131,15 @@ func listen(port int) (net.Listener, error) {
 	return listener, nil
 }
 
+func newGameServer(handler http.Handler) *http.Server {
+	return &http.Server{
+		Handler:           handler,
+		ReadHeaderTimeout: 10 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
+}
+
 func main() {
 	port := flag.Int("port", 0, "port to listen on (default: 17770, or any free port if 17770 is busy)")
 	noBrowser := flag.Bool("no-browser", false, "start the server only; do not open a window")
@@ -109,6 +151,9 @@ func main() {
 		return
 	}
 
+	if err := validatePort(*port); err != nil {
+		log.Fatal(err)
+	}
 	registerTypes()
 	handler, err := gameHandler()
 	if err != nil {
@@ -119,7 +164,7 @@ func main() {
 		log.Fatalf("could not start the game server: %v", err)
 	}
 	url := fmt.Sprintf("http://%s/", listener.Addr().String())
-	server := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
+	server := newGameServer(handler)
 	go func() {
 		if err := server.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Fatal(err)

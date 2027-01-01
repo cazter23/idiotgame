@@ -224,7 +224,7 @@ export const SOUL_TUBE_VIEW: HazardView<PneumaticSoulTube> = {
 
     return {
       object: root,
-      update(_alpha, t) {
+      update(_sim, _dt, t) {
         const isExpress = tube.route === 'express';
         if (!tube.frozen && !tube.plugged) {
           fan.rotation.x += isExpress ? 0.34 : 0.22;

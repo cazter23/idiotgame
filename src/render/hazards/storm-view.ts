@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { StormCloud } from '../../sim/hazards';
 import { GARY, STORM } from '../../sim/config';
 import { toLen, toX, toY } from '../coords';
+import { activeGarys } from '../mountain-kit';
 import { makeSparkle, makeStormCloud } from '../models';
 import type { HazardView } from './view';
 
@@ -162,7 +163,16 @@ export const STORM_VIEW: HazardView<StormCloud> = {
           }
         }
 
-        const g = sim.gary;
+        let g = sim.gary;
+        let bestDist = Infinity;
+        for (const candidate of activeGarys(sim)) {
+          if (!candidate.alive) continue;
+          const d = Math.abs(candidate.x - storm.x);
+          if (d < bestDist) {
+            bestDist = d;
+            g = candidate;
+          }
+        }
         const hands = toY(g.y - GARY.radius - STORM.handReach * 0.9);
         fizz.forEach((f, i) => {
           f.visible = charge > 0.25 && g.alive;

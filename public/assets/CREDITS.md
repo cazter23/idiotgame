@@ -33,7 +33,7 @@ Every 3D model in `public/assets/` is licensed under **CC0 1.0 Universal (Public
 
 ## Keep Gary Alive audio (`public/assets/audio/`)
 
-### Original synthesized audio (`roar.wav`, `splat.wav`)
+### Original synthesized audio (`roar.mp3`, `splat.wav`)
 
 - **Author:** Keep Gary Alive contributors
 - **Licence:** [CC0 1.0 Universal (Public Domain Dedication)](https://creativecommons.org/publicdomain/zero/1.0/)
@@ -45,7 +45,7 @@ Every 3D model in `public/assets/` is licensed under **CC0 1.0 Universal (Public
 
 - **Source:** Generated for *Keep Gary Alive* using Google's **Gemini 3.8 Flash TTS** (`gemini-3.8-flash-tts`)
   with a custom rubber-hose cartoon Voice Design persona and formant/pitch-shifted slapstick gibberish processing:
-  - `gary/*.wav`: 86 chaotic slapstick cartoon gibberish grunts, hops, notice/obsess shrieks for every mountain hazard, startled/dazed yelps,
+  - `gary/*.mp3` (plus `hop-1.wav`, `huh-1.wav`, `oof-1.wav`, `whoa-1.wav`): 86 chaotic slapstick cartoon gibberish grunts, hops, notice/obsess shrieks for every mountain hazard, startled/dazed yelps,
     death-specific reactions, power cheers, miracle/respawn giggles, summit boops, and finale lines (54 added via the Gemini Batch API).
   - `voice-a.wav`..`voice-u.wav`: 5 short spoken cartoon gibberish syllables (`bwa`, `bweh`, `bwee`, `bwo`, `bwoo`)
     from the same voice for Gary's idle & chase chatter.
@@ -56,11 +56,11 @@ Every 3D model in `public/assets/` is licensed under **CC0 1.0 Universal (Public
 - **Licence:** [CC0 1.0 Universal (Public Domain Dedication)](https://creativecommons.org/publicdomain/zero/1.0/)
 - **Link:** https://github.com/wyzowl/sfx-kit
 - **Files used** (trimmed and normalized):
-  - Wind & motion: `whoosh-fast-medium.wav`, `whoosh-medium-medium.wav`, `whoosh-medium-hard.wav`, `swish-medium.wav`, `swish-hard.wav`, `move-spin.wav`, `move-spring.wav`
-  - Earth, thunder & impacts: `bass-rumble-short.wav`, `impact-deep-hard.wav`, `impact-heavy-hard.wav`, `impact-deep-soft.wav`, `cinematic-thunder-big.mp3`, `digital-interference.wav`
-  - Water & slapstick: `props-splash.wav`, `pop-small-bubble.wav`, `pop-medium-bubble.wav`, `pop-large-bubble.wav`, `pop-medium-in.wav`, `pop-large-in.wav`, `transform-empty.wav`, `transform-deflate.wav`, `appear-poof.wav`, `appear-burst.wav`, `appear-dissolve.wav`
-  - Alerts, shrines & celebration: `notification-alert-soft.wav`, `notification-message-in-soft.wav`, `notification-failure-knock.wav`, `notification-failure-wobble.wav`, `notification-success-sparkle.wav`, `tone-ding-high.wav`, `shimmer-medium-sparkle.wav`, `sting-warm-short.mp3`, `sting-playful-long.mp3`, `celebration-popper.wav`, `celebration-applause-small.mp3`
-  - Menu foley: `props-page-turn.wav`, `foley-paper-touch.wav`, `props-book-close.wav`
+  - Wind & motion: `whoosh-fast-medium.wav`, `whoosh-medium-medium.mp3`, `whoosh-medium-hard.mp3`, `swish-medium.wav`, `swish-hard.wav`, `move-spin.mp3`, `move-spring.mp3`
+  - Earth, thunder & impacts: `bass-rumble-short.mp3`, `impact-deep-hard.mp3`, `impact-heavy-hard.wav`, `impact-deep-soft.mp3`, `cinematic-thunder-big.mp3`, `digital-interference.mp3`
+  - Water & slapstick: `props-splash.mp3`, `pop-small-bubble.wav`, `pop-medium-bubble.wav`, `pop-large-bubble.wav`, `pop-medium-in.wav`, `pop-large-in.wav`, `transform-empty.mp3`, `transform-deflate.mp3`, `appear-poof.mp3`, `appear-burst.mp3`, `appear-dissolve.mp3`
+  - Alerts, shrines & celebration: `notification-alert-soft.mp3`, `notification-message-in-soft.mp3`, `notification-failure-knock.wav`, `notification-failure-wobble.mp3`, `notification-success-sparkle.mp3`, `tone-ding-high.mp3`, `shimmer-medium-sparkle.mp3`, `sting-warm-short.mp3`, `sting-playful-long.mp3`, `celebration-popper.mp3`, `celebration-applause-small.mp3`
+  - Menu foley: `props-page-turn.mp3`, `foley-paper-touch.wav`, `props-book-close.wav`
 
 ### Kenney Audio (`public/assets/audio/kenney/`)
 
@@ -70,10 +70,10 @@ Every 3D model in `public/assets/` is licensed under **CC0 1.0 Universal (Public
   - Impact Sounds: https://kenney.nl/assets/impact-sounds
   - RPG Audio: https://kenney.nl/assets/rpg-audio
   - Distribution mirror: https://github.com/receptron/mulmocast-media
-- **Files used** (converted from Ogg Vorbis to 24 kHz mono WAV for cross-browser compatibility):
+- **Files used** (converted from Ogg Vorbis to 24 kHz mono WAV/MP3 for cross-browser compatibility and size):
   - Footsteps: `footstep_grass_000..002.wav`, `footstep_wood_000..002.wav`, `footstep_concrete_000..002.wav`
-  - Rock, punch, wood & metal impacts: `impactMining_000..002.wav`, `impactSoft_heavy_000..002.wav`, `impactPunch_heavy_000..001.wav`, `impactWood_medium_000..001.wav`, `impactWood_heavy_000.wav`, `impactMetal_medium_000..001.wav`
-  - Menu pages: `bookFlip1.wav`, `bookFlip2.wav`
+  - Rock, punch, wood & metal impacts: `impactMining_000..002.mp3`, `impactSoft_heavy_000..002.mp3`, `impactPunch_heavy_000..001.mp3`, `impactWood_medium_000..001.wav`, `impactWood_heavy_000.wav`, `impactMetal_medium_000..001.wav`
+  - Menu pages: `bookFlip1.mp3`, `bookFlip2.mp3`
 
 ### EZduzziteh Cartoon Boings & Silly SFX (`public/assets/audio/ezduzziteh/`)
 
@@ -83,7 +83,7 @@ Every 3D model in `public/assets/` is licensed under **CC0 1.0 Universal (Public
   - Boings: https://opengameart.org/node/183317
   - Silly Sound Effects: https://opengameart.org/node/183321
   - Distribution mirror: https://github.com/receptron/mulmocast-media
-- **Files used** (converted to 24 kHz mono WAV): `bing_01.wav`, `bing_02.wav`, `bloop.wav`, `plup.wav`, `uah.wav`
+- **Files used** (converted to 24 kHz mono WAV/MP3): `bing_01.mp3`, `bing_02.wav`, `bloop.wav`, `plup.wav`, `uah.wav`
 
 ### Lyria soundtrack (`public/assets/audio/music-menu.mp3`, `music-editor.mp3`, `music-climb.mp3`, `music-blunder.mp3`, `music-wipeout.mp3`, `music-sizzle.mp3`, `music-mirage.mp3`, `music-audacity.mp3`, `music-summary.mp3`)
 
@@ -99,8 +99,6 @@ Every 3D model in `public/assets/` is licensed under **CC0 1.0 Universal (Public
   - `music-summary.mp3`: Cozy bossa-nova / retro lounge theme (vibraphone, nylon guitar, brushed snare, upright bass, flute) for the post-level Performance Review screen.
   - `cutscene-hr-bossa.mp3`, `cutscene-gary-whimsy.mp3`, `cutscene-auditor-loop.mp3`: Reusable campaign cutscene thematic loops (Heaven HR office, Gary's whimsy, Auditor tension).
   - `cutscene-003b-someone-there.mp3`, `cutscene-004a-tiki-contrast.mp3`, `cutscene-004b-review.mp3`, `cutscene-005a-mirage-mural.mp3`, `cutscene-005b-the-door.mp3`, `cutscene-006a-intake-lobby.mp3`, `cutscene-006b-front-porch.mp3`: Exact-timed bespoke campaign cutscene scores.
-  - `cutscene-hr-bossa.mp3`, `cutscene-gary-whimsy.mp3`, `cutscene-auditor-loop.mp3`: Reusable seamless cutscene loops for Heaven HR, Gary's trail whimsy, and the Auditor.
-  - `cutscene-003b-someone-there.mp3`, `cutscene-004a-tiki-contrast.mp3`, `cutscene-004b-review.mp3`, `cutscene-005a-mirage-mural.mp3`, `cutscene-005b-the-door.mp3`, `cutscene-006a-intake-lobby.mp3`, `cutscene-006b-front-porch.mp3`: Exact-timed instrumental cutscene cues (`003B–006B`), mastered with silence gates and loudness normalization (`~-15 LUFS`, stereo 48 kHz 192 kbps MP3).
 - **Notes:** Outputs include embedded SynthID and C2PA provenance metadata.
 
 ### One Last Miracle

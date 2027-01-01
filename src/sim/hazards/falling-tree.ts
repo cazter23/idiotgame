@@ -105,6 +105,17 @@ export class FallingTree implements Hazard {
     return this.pivotY - cosA * along - TREE.thickness * 0.5;
   }
 
+  shouldPhaseOneWay(g: Gary): boolean {
+    if (this.state !== 'resting' || !this.restBody) return false;
+    const topY = this.surfaceYAt(g.x);
+    if (topY === null || g.previousFeetY <= topY + 10) return false;
+    return g.feetY > topY + 10 && g.y - GARY.radius < topY + 28;
+  }
+
+  onCrosswind(zone: { readonly x1: number; readonly x2: number }, dir: -1 | 1, strength: number): void {
+    if (this.x >= zone.x1 && this.x <= zone.x2) this.windPush(dir, strength);
+  }
+
   lurePoint(): Pt {
     if (this.state === 'groaning' || this.state === 'falling') {
       return { x: this.def.x + this.fallDir * this.height * 0.45, y: this.baseY - 24 };

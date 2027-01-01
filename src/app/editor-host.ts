@@ -194,7 +194,9 @@ export class EditorHost {
 
   async remixCommunityCourse(course: CommunityCourseDetail): Promise<void> {
     if (!course.allowRemix) return;
+    const seq = ++this.courseSeq;
     const { decodeCustomLevel } = await import('../sim/custom-codec');
+    if (seq !== this.courseSeq) return;
     const decoded = decodeCustomLevel(course.code);
     if (!decoded.ok) return;
     await this.openEditor(decoded.doc, {
@@ -302,20 +304,25 @@ export class EditorHost {
     const rt = this.requireRuntime();
     const { editorRequested, customBannerMod } = opts;
     if (editorRequested) {
-      const editorRequest: DocumentLoadRequest | undefined = this.activeCustomDoc
-        ? this.activeCommunityCourse
-          ? {
-              source: 'remix',
-              origin: {
-                courseId: this.activeCommunityCourse.id,
-                shortCode: this.activeCommunityCourse.shortCode,
-                title: this.activeCommunityCourse.title,
-                author: this.activeCommunityCourse.author,
-              },
-            }
-          : { source: 'import' }
-        : undefined;
-      await this.openEditor(this.activeCustomDoc ?? undefined, editorRequest);
+      const canRemixActive = this.activeCommunityCourse?.allowRemix !== false;
+      if (!canRemixActive) {
+        await this.openEditor(undefined);
+      } else {
+        const editorRequest: DocumentLoadRequest | undefined = this.activeCustomDoc
+          ? this.activeCommunityCourse
+            ? {
+                source: 'remix',
+                origin: {
+                  courseId: this.activeCommunityCourse.id,
+                  shortCode: this.activeCommunityCourse.shortCode,
+                  title: this.activeCommunityCourse.title,
+                  author: this.activeCommunityCourse.author,
+                },
+              }
+            : { source: 'import' }
+          : undefined;
+        await this.openEditor(this.activeCustomDoc ?? undefined, editorRequest);
+      }
     } else if (this.activeCustomDoc && this.activeCommunityCourse && customBannerMod) {
       const courseId = this.activeCommunityCourse.id;
       rt.pause.setActiveCommunityCourse(this.activeCommunityCourse);

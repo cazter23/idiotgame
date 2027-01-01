@@ -27,6 +27,10 @@ export const BLOWHOLE_CORE_HEIGHT_RATIO = 0.55;
 export class VolcanicBlowhole implements Hazard {
   readonly kind = 'blowhole';
   readonly id = nextHazardId();
+  get triggerId(): string | undefined { return this.def.id; }
+  onTrigger(now: number): void {
+    this.externalCapUntil = now < this.externalCapUntil ? 0 : now + 60_000;
+  }
   readonly lureText = '';
   readonly lureRadius = 0;
   ignoredUntil = 0;

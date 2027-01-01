@@ -8,7 +8,7 @@ import { Goat } from './goat';
 import { RollingBoulder } from './boulder';
 import { GrowingSnowball } from './snowball';
 import { awardSynergy } from '../synergies';
-import { nextHazardId, type Ctx, type Hazard, type HazardType } from './hazard';
+import { nextHazardId, type Ctx, type Hazard, type HazardType, type ProjectileSmashTarget } from './hazard';
 
 export type BeehiveState = 'hanging' | 'poking' | 'swarm' | 'sabotage' | 'scattered' | 'knocked';
 
@@ -77,6 +77,17 @@ export class Beehive implements Hazard {
 
   checkPassed(g: Gary) {
     if (this.state !== 'swarm' && g.x > this.def.x + 120) this.passed = true;
+  }
+
+  getProjectileSmashTarget(): ProjectileSmashTarget | null {
+    if (this.state !== 'hanging' && this.state !== 'poking') return null;
+    const lp = this.lurePoint();
+    return {
+      x: lp.x,
+      y: lp.y,
+      radius: 36,
+      onHit: (hitNow) => this.knockDown(hitNow),
+    };
   }
 
   private under(g: Gary) {

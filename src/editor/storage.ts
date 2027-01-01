@@ -547,14 +547,13 @@ export class BlueprintStore {
   private writeRawSnapshots(entries: StoredAutosaveSnapshot[]): StorageResult<void> {
     let attempt = entries.slice(0, MAX_AUTOSAVE_SNAPSHOTS);
     let lastError: StorageError | null = null;
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 8; i++) {
       const res = writeText(AUTOSAVE_HISTORY_KEY, JSON.stringify(attempt));
       if (res.ok) return res;
       lastError = res.error;
-      if (res.error.code !== 'quota' || attempt.length === 0) return res;
+      if (res.error.code !== 'quota' || attempt.length <= 1) break;
       const keep = Math.max(1, Math.floor(attempt.length / 2));
       attempt = attempt.slice(0, keep);
-      if (attempt.length === 1 && i >= 2) break;
     }
     return { ok: false, error: lastError ?? unavailableError() };
   }

@@ -1,11 +1,21 @@
 import Matter from 'matter-js';
-import { BOULDERS, CAT, CHALLENGE, GARY, ICE, POWERS, RAGDOLL, SKILL, SYNERGY, TICK_MS } from '../config';
+import { BOULDERS, CAT, CHALLENGE, GARY, ICE, POWERS, RAGDOLL, SKILL, SYNERGY, TICK_MS, WIND } from '../config';
 import type { BoulderZoneDef, Pt } from '../level';
 import type { Gary } from '../gary';
 import type { PlayerSlot } from '../coop';
 import { CAUSES } from '../lines';
 import { awardSynergy, bankFrozenFromBoulder, resolvePillarBoulderHit } from '../synergies';
-import { nextHazardId, type Ctx, type Hazard, type HazardType, type NoticeSteering, type RagdollLaunch, type Spawner } from './hazard';
+import {
+  nextHazardId,
+  type Ctx,
+  type Hazard,
+  type HazardType,
+  type NoticeSteering,
+  type ProjectileSmashTarget,
+  type RagdollLaunch,
+  type Spawner,
+  type SynergyProjectile,
+} from './hazard';
 
 const isRock = (o: Matter.Body) => o.label === 'boulder' || o.label === 'godBoulder';
 
@@ -86,6 +96,37 @@ export class RollingBoulder implements Hazard {
   get gustPush() {
     // Boulders get extra push, so the wind is a real answer to one.
     return POWERS.gust.boulderPush;
+  }
+
+  getAmbientForceBody(): Matter.Body | null {
+    return this.body;
+  }
+
+  onCrosswind(zone: { readonly x1: number; readonly x2: number }, dir: -1 | 1, strength: number): void {
+    if (WIND.boulderForce <= 0) return;
+    const bx = this.body.position.x;
+    if (bx >= zone.x1 && bx <= zone.x2) {
+      Matter.Body.applyForce(this.body, this.body.position, { x: dir * WIND.boulderForce * strength, y: 0 });
+    }
+  }
+
+  getSynergyProjectile(): SynergyProjectile {
+    return {
+      body: this.body,
+      radius: this.radius,
+      chronoFreezable: !this.godMade,
+      wreckingEligible: true,
+      ...(this.godMade ? { setupActor: this.actor } : {}),
+    };
+  }
+
+  getProjectileSmashTarget(): ProjectileSmashTarget {
+    return {
+      x: this.body.position.x,
+      y: this.body.position.y,
+      radius: this.radius + 10,
+      onHit: () => this.smash(),
+    };
   }
 
   lurePoint(): Pt {
@@ -427,6 +468,12 @@ export class BoulderZone implements Spawner {
     private ctx: Ctx,
     readonly def: BoulderZoneDef,
   ) {}
+
+  get triggerId(): string | undefined { return this.def.id; }
+
+  onTrigger(now: number): void {
+    this.triggerSpawn(now);
+  }
 
   /** Immediately launch a rolling boulder on external triggerPad activation (with anti-spam cooldown). */
   triggerSpawn(now: number) {

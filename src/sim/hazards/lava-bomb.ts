@@ -5,7 +5,16 @@ import type { Gary } from '../gary';
 import { CAUSES, LINES } from '../lines';
 import { awardSynergy, bankFrozenFromBoulder } from '../synergies';
 import { RollingBoulder } from './boulder';
-import { nextHazardId, type Ctx, type Hazard, type HazardType, type NoticeSteering, type ObsessSteering } from './hazard';
+import {
+  nextHazardId,
+  type Ctx,
+  type Hazard,
+  type HazardType,
+  type NoticeSteering,
+  type ObsessSteering,
+  type ProjectileSmashTarget,
+  type SynergyProjectile,
+} from './hazard';
 
 /** Effective Matter.js gravity acceleration per 60 Hz tick (gravity.y = 1, gravity.scale = 0.001). */
 const GRAV_PER_TICK = 0.001 * TICK_MS * TICK_MS;
@@ -85,6 +94,29 @@ export class LavaBomb implements Hazard {
 
   get y() {
     return this.body.position.y;
+  }
+
+  getSynergyProjectile(): SynergyProjectile | null {
+    if (this.phase !== 'airborne') return null;
+    return {
+      body: this.body,
+      radius: this.radius,
+      chronoFreezable: true,
+      wreckingEligible: true,
+      onChronoReversed: (vx) => {
+        if (vx > 2.0) this.deflected = true;
+      },
+    };
+  }
+
+  getProjectileSmashTarget(): ProjectileSmashTarget | null {
+    if (this.phase !== 'airborne') return null;
+    return {
+      x: this.body.position.x,
+      y: this.body.position.y,
+      radius: this.radius + 12,
+      onHit: () => this.destroy(),
+    };
   }
 
   get speed() {

@@ -3,6 +3,7 @@ import type { PromotionEvent } from '../sim/citations';
 import { ALL_POWERS, type PowerKind, type SpotPowerKind } from '../sim/powers';
 import { caseNumberForLevel } from '../sim/progression';
 import { icon } from './art';
+import { escapeHtml } from './html';
 import { renderLevelPoster } from './level-posters';
 import { getPowerMeta, slotKeyHint, slotMousePrefix } from './power-meta';
 import { createPowerDemonstration, type PowerDemoHandle } from './power-demonstration';
@@ -59,15 +60,6 @@ interface TimelineCue {
 interface StageSpan {
   readonly stage: CeremonyStage;
   readonly startMs: number;
-}
-
-function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
 }
 
 function formatInputBindingHint(isTouch: boolean, settings?: Readonly<GameSettings>): string {

@@ -134,3 +134,43 @@ test('Gary leans into climbs and braces with wider arms on descents', () => {
   assert.ok(climb.lean > flat.lean && flat.lean > descent.lean);
   assert.ok(descent.shLz > flat.shLz);
 });
+
+test('Gary.respawn resets stale position/flags and Sim.respawn clears triggerPadPressed latch', () => {
+  const sim = new Sim(makeTestLevel({
+    triggerPads: [{ x: 300, width: 80, targetId: 'dummy-target' }],
+  }));
+  const g = sim.gary;
+
+  // Dirty all fields that respawn() must reset.
+  g.previousX = 9999;
+  g.previousY = 8888;
+  g.inWater = true;
+  g.engaging = true;
+  g.panicking = true;
+  g.drive = 4.5;
+  (g as unknown as { stuckMs: number }).stuckMs = 1500;
+
+  g.respawn(240, 1760, sim.now);
+  assert.equal(g.previousX, 240);
+  assert.equal(g.previousY, 1760);
+  assert.equal(g.inWater, false);
+  assert.equal(g.engaging, false);
+  assert.equal(g.panicking, false);
+  assert.equal(g.drive, null);
+  assert.equal(g.body.angularVelocity, 0);
+  assert.equal((g as unknown as { stuckMs: number }).stuckMs, 0);
+
+  // Step onto trigger pad, die while pressed, respawn, and verify triggerPadPressed clears.
+  sim.teleportGary(300);
+  sim.tick();
+  assert.equal(sim.triggerPadPressed[0], true, 'standing on trigger pad should press it');
+
+  sim.checkpoint = { x: 100, y: sim.terrain.heightAt(100) - GARY.radius - 4 };
+  sim.killGary('Test death on pad', 'splat');
+  for (let i = 0; i < Math.ceil((GARY.respawnMs + 200) / TICK_MS); i++) {
+    sim.tick();
+    if (sim.gary.alive) break;
+  }
+  assert.equal(sim.gary.alive, true);
+  assert.equal(sim.triggerPadPressed[0], false, 'respawn must clear latched triggerPadPressed state');
+});

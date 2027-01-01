@@ -169,15 +169,34 @@ function sanitizeApiBase(raw: string | undefined): string {
   if (!raw) return '';
   const trimmed = raw.trim().replace(/\/+$/, '');
   if (!trimmed) return '';
-  if (trimmed.startsWith('/')) return trimmed;
-  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  if (trimmed.startsWith('//') || trimmed.startsWith('/\\')) return '';
+  if (trimmed.startsWith('/')) return trimmed.includes('\\') || /[?#]/.test(trimmed) ? '' : trimmed;
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+      if (!parsed.hostname || parsed.username || parsed.password) return '';
+      if (parsed.search || parsed.hash) return '';
+      const pathname = parsed.pathname.replace(/\/+$/, '');
+      return `${parsed.origin}${pathname}`;
+    } catch {
+      return '';
+    }
+  }
   return '';
 }
 
 function sanitizeOrigin(raw: string | undefined): string {
   if (!raw) return '';
-  const trimmed = raw.trim().replace(/\/+$/, '');
-  return /^https?:\/\//i.test(trimmed) ? trimmed : '';
+  try {
+    const parsed = new URL(raw.trim());
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+    if (!parsed.hostname || parsed.username || parsed.password) return '';
+    const pathname = parsed.pathname.replace(/\/+$/, '');
+    return `${parsed.origin}${pathname}`;
+  } catch {
+    return '';
+  }
 }
 
 /** Resolved API base URL for Cloudflare Pages Functions (or empty string for local mode). */

@@ -90,7 +90,7 @@ export const SUN_FLARE_VIEW: HazardView<NervousSunFlare> = {
 
     return {
       object: root,
-      update(_alpha, t) {
+      update(_sim, _dt, t) {
         const botY = toY(flare.occludedY);
         const h = Math.max(0.2, topY - botY);
         const midY = (topY + botY) * 0.5;

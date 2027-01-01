@@ -190,6 +190,10 @@ export class FpsMeter {
       ctx.fillRect(x, GRAPH_H - h, Math.max(1, step - 0.35), h);
     }
   }
+
+  dispose() {
+    this.el.remove();
+  }
 }
 
 function stat(parent: HTMLElement, label: string, initial: string) {

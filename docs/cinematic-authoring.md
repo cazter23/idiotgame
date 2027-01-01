@@ -84,10 +84,17 @@ export function createSampleOpening(
 ## Registering & Previewing a New Cinematic
 
 1. Create your film module (e.g. `src/cinematics/case001-opening.ts`) exporting a factory returning `CinematicDefinition`.
-2. Register it in `src/main.ts` alongside `createEndingDefinition`:
+2. Register it lazily in `registerStoryChapters()` in `src/app/story-runner.ts` so Vite keeps the film in its own chunk:
    ```ts
-   storyDirector.registry.register(createSampleOpening(() => renderer.renderer));
+   rt.storyDirector.registry.registerLazy(
+     { id: '001A', title: 'First Day at Heaven HR', duration: 15 },
+     async () => {
+       const { createSampleOpening } = await import('../cinematics/case001-opening');
+       return createSampleOpening(() => rt.renderer.renderer);
+     },
+   );
    ```
+   Campaign story flow (opening/closing playback, archive replays, and ceremony handoff) is orchestrated by `ClimbSession` in `src/app/climb-session.ts`, which calls `registerStoryChapters()` during startup; `src/main.ts` only wires the session and the dev-only Sky Console showcase registration.
 3. It immediately appears in the **Sky Console → Story Preview** section (`?debug` or `` ` `` / `F2` in dev), with live timeline scrubber, chapter buttons, Pause/Resume, ±1-frame stepping, speed selector (`0.25×`–`2×`), Gary skin override, and reduced-motion toggle.
 
 ## Authoring Rules for Reliable Seeking & Reduced Motion

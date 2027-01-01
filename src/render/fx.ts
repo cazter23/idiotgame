@@ -6,6 +6,7 @@ import type { BoulderSkinId, EarthSkinId, NimbusSkinId, PowerFxId, TetherSkinId 
 import type { Sim, SimEvent } from '../sim/sim';
 import { toX, toY } from './coords';
 import { toon } from './materials';
+import { activeGarys } from './mountain-kit';
 import { resolveTheme } from './themes';
 import { onEvents as dispatchFxEvents } from './fx/event-fx';
 import { gustFx, updateBoulderTrailFx, updateTetherCrackleFx } from './fx/power-fx';
@@ -112,13 +113,13 @@ export class Fx {
   private thudSplats = 0;
   private bubbleT = 0;
   private windRibbonT = 0;
-  private heelT = 0;
-  private surfT = 0;
-  private hypeT = 0;
-  private footCooldown = 0;
-  private sweatT = 0;
+  private heelTimers: [number, number] = [0, 0];
+  private surfTimers: [number, number] = [0, 0];
+  private hypeTimers: [number, number] = [0, 0];
+  private footCooldowns: [number, number] = [0, 0];
+  private sweatTimers: [number, number] = [0, 0];
   private sweatGap = 0.3;
-  private zealStreakT = 0;
+  private zealStreakTimers: [number, number] = [0, 0];
   private sizzleT = 0;
   private singeSmokeT = 0;
   private flagSparklerT = 0;
@@ -127,9 +128,11 @@ export class Fx {
   private fireworkQueue: FireworkWave[] = [];
   private tetherCrackleT = 0;
   private lastMotionNow = -1;
-  private prevGaryX = 0;
-  private prevGaryY = 0;
-  private garySpeed = 0;
+  private prevGaryPos: [{ x: number; y: number }, { x: number; y: number }] = [
+    { x: 0, y: 0 },
+    { x: 0, y: 0 },
+  ];
+  private garySpeeds: [number, number] = [0, 0];
   private shakeAmount = 0;
   private quality: 'low' | 'medium' | 'high' = 'high';
   private powerFxId: PowerFxId = 'classic';
@@ -153,7 +156,7 @@ export class Fx {
     size: 0.7,
   }));
   private breathNext = 0;
-  private garyBreathT = 0;
+  private garyBreathTimers: [number, number] = [0, 0];
   private hazardBreath = new Map<number, number>();
 
   private host: FxHost;
@@ -366,13 +369,13 @@ export class Fx {
   clear() {
     this.shakeAmount = 0;
     this.windRibbonT = 0;
-    this.heelT = 0;
-    this.surfT = 0;
-    this.hypeT = 0;
-    this.footCooldown = 0;
-    this.sweatT = 0;
+    this.heelTimers = [0, 0];
+    this.surfTimers = [0, 0];
+    this.hypeTimers = [0, 0];
+    this.footCooldowns = [0, 0];
+    this.sweatTimers = [0, 0];
     this.sweatGap = 0.3;
-    this.zealStreakT = 0;
+    this.zealStreakTimers = [0, 0];
     this.sizzleT = 0;
     this.singeSmokeT = 0;
     this.flagSparklerT = 0;
@@ -380,8 +383,8 @@ export class Fx {
     this.fireworkQueue = [];
     this.tetherCrackleT = 0;
     this.lastMotionNow = -1;
-    this.garySpeed = 0;
-    this.garyBreathT = 0;
+    this.garySpeeds = [0, 0];
+    this.garyBreathTimers = [0, 0];
     this.hazardBreath.clear();
     for (const s of this.breathSlots) s.active = false;
     this.breathMesh.count = 0;
@@ -749,17 +752,21 @@ export class Fx {
   private updateBreath(dt: number, sim: Sim) {
     if (this.quality === 'low') return;
 
-    const g = sim.gary;
-    if (g.alive && this.coldAt(sim, g.x)) {
-      this.garyBreathT += dt;
-      if (this.garyBreathT >= 1.8) {
-        this.garyBreathT = 0;
-        // Gary's mouth sits ~1.03 units above his physics circle centre (see gary-model.ts).
-        this.emitBreath(toX(g.x) + g.facing * 0.28, toY(g.y) + 1.03, 0.12, g.facing);
+    const garys = activeGarys(sim);
+    for (let slot = 0; slot < Math.min(2, garys.length); slot++) {
+      const g = garys[slot];
+      if (g.alive && this.coldAt(sim, g.x)) {
+        this.garyBreathTimers[slot] += dt;
+        if (this.garyBreathTimers[slot] >= 1.8) {
+          this.garyBreathTimers[slot] = 0;
+          // Gary's mouth sits ~1.03 units above his physics circle centre (see gary-model.ts).
+          this.emitBreath(toX(g.x) + g.facing * 0.28, toY(g.y) + 1.03, 0.12, g.facing);
+        }
+      } else {
+        this.garyBreathTimers[slot] = 0;
       }
-    } else {
-      this.garyBreathT = 0;
     }
+    if (garys.length < 2) this.garyBreathTimers[1] = 0;
 
     for (const h of sim.hazards) {
       if (h.removed || (h.kind !== 'bear' && h.kind !== 'goat')) continue;
@@ -844,7 +851,7 @@ export class Fx {
     this.markStreakDirty(pool);
   }
 
-  update(dt: number, sim: Sim, contact?: FootContact) {
+  update(dt: number, sim: Sim, contact?: FootContact, contact2?: FootContact) {
     updateBoulderTrailFx(this.host, dt, sim);
     const rd = sim.ragdoll;
     if (rd?.kind === 'drowned') {
@@ -913,18 +920,21 @@ export class Fx {
       this.singeSmokeT += dt;
       if (this.singeSmokeT >= 0.22) {
         this.singeSmokeT = 0;
-        this.spawnPuff(
-          toX(sim.gary.x) + (Math.random() - 0.5) * 0.22,
-          toY(sim.gary.y) + 1.25,
-          0.4,
-          (Math.random() - 0.5) * 0.35,
-          0.85 + Math.random() * 0.4,
-          0,
-          0xcfc2a4,
-          0.62 + Math.random() * 0.22,
-          1.65,
-          0.42,
-        );
+        for (const g of activeGarys(sim)) {
+          if (!g.alive) continue;
+          this.spawnPuff(
+            toX(g.x) + (Math.random() - 0.5) * 0.22,
+            toY(g.y) + 1.25,
+            0.4,
+            (Math.random() - 0.5) * 0.35,
+            0.85 + Math.random() * 0.4,
+            0,
+            0xcfc2a4,
+            0.62 + Math.random() * 0.22,
+            1.65,
+            0.42,
+          );
+        }
       }
     } else {
       this.singeSmokeT = 0;
@@ -1014,167 +1024,183 @@ export class Fx {
     } else {
       this.windRibbonT = 0;
     }
-    // Sunset Sprint: subtle warm golden speed dust/sparkles behind Gary's heels at high Zeal.
-    const g = sim.gary;
-    const moving = Math.abs(g.drive ?? g.body.velocity.x) > 0.25;
-    if (
-      sim.mode === 'sprint' &&
-      g.alive &&
-      g.state === 'wander' &&
-      g.zeal >= 0.5 &&
-      moving &&
-      g.grounded(sim.now) &&
-      !g.inWater
-    ) {
-      this.heelT += dt;
-      const gap = isReducedMotionEnabled() ? 0.2 : 0.07;
-      if (this.heelT >= gap) {
-        this.heelT = 0;
-        const groundY = toY(sim.terrain.heightAt(g.x));
-        const heelX = toX(g.x) - g.facing * 0.28;
-        this.puff(heelX, groundY + 0.08, 0.1, isReducedMotionEnabled() ? 1 : 2, 0xffd76a, 0.75);
+    // Per-Gary effects (Sunset Sprint speed dust, surfing puffs, hyped sparkles, footstep dust, sweat, Zeal streaks).
+    const garys = activeGarys(sim);
+    const contacts: readonly (FootContact | undefined)[] = [contact, contact2];
+    const motionReset = this.lastMotionNow < 0 || sim.now < this.lastMotionNow;
+    const motionDtSec = !motionReset && sim.now > this.lastMotionNow ? (sim.now - this.lastMotionNow) / 1000 : 0;
+    const reduced = isReducedMotionEnabled();
+    for (let slot = 0; slot < Math.min(2, garys.length); slot++) {
+      const g = garys[slot];
+      const slotRd = slot === 1 ? sim.ragdoll2 : rd;
+      const moving = Math.abs(g.drive ?? g.body.velocity.x) > 0.25;
+      if (
+        sim.mode === 'sprint' &&
+        g.alive &&
+        g.state === 'wander' &&
+        g.zeal >= 0.5 &&
+        moving &&
+        g.grounded(sim.now) &&
+        !g.inWater
+      ) {
+        this.heelTimers[slot] += dt;
+        const gap = reduced ? 0.2 : 0.07;
+        if (this.heelTimers[slot] >= gap) {
+          this.heelTimers[slot] = 0;
+          const groundY = toY(sim.terrain.heightAt(g.x));
+          const heelX = toX(g.x) - g.facing * 0.28;
+          this.puff(heelX, groundY + 0.08, 0.1, reduced ? 1 : 2, 0xffd76a, 0.75);
+        }
+      } else {
+        this.heelTimers[slot] = 0;
       }
-    } else {
-      this.heelT = 0;
-    }
-    if (g.isSurfing(sim.now)) {
-      this.surfT += dt;
-      const gap = isReducedMotionEnabled() ? 0.18 : 0.09;
-      if (this.surfT >= gap) {
-        this.surfT = 0;
-        const groundY = toY(sim.terrain.heightAt(g.x));
-        const bootX = toX(g.x) - g.facing * 0.32;
-        this.puff(bootX, groundY + 0.08, 0.15, isReducedMotionEnabled() ? 1 : 2, 0xe4f7ff, 0.95);
+      if (g.isSurfing(sim.now)) {
+        this.surfTimers[slot] += dt;
+        const gap = reduced ? 0.18 : 0.09;
+        if (this.surfTimers[slot] >= gap) {
+          this.surfTimers[slot] = 0;
+          const groundY = toY(sim.terrain.heightAt(g.x));
+          const bootX = toX(g.x) - g.facing * 0.32;
+          this.puff(bootX, groundY + 0.08, 0.15, reduced ? 1 : 2, 0xe4f7ff, 0.95);
+        }
+      } else {
+        this.surfTimers[slot] = 0;
       }
-    } else {
-      this.surfT = 0;
-    }
-    if (g.alive && g.hypedUntil > sim.now) {
-      this.hypeT += dt;
-      if (this.hypeT >= 0.14) {
-        this.hypeT = 0;
-        this.goldenRise(toX(g.x) + (Math.random() - 0.5) * 0.35, toY(g.y) - 0.45, isReducedMotionEnabled() ? 1 : 2, 1.6);
+      if (g.alive && g.hypedUntil > sim.now) {
+        this.hypeTimers[slot] += dt;
+        if (this.hypeTimers[slot] >= 0.14) {
+          this.hypeTimers[slot] = 0;
+          this.goldenRise(toX(g.x) + (Math.random() - 0.5) * 0.35, toY(g.y) - 0.45, reduced ? 1 : 2, 1.6);
+        }
+      } else {
+        this.hypeTimers[slot] = 0;
       }
-    } else {
-      this.hypeT = 0;
-    }
 
-    // Measure Gary's true sim-px speed in world units/s from position deltas (robust across Matter's velocity scale).
-    if (this.lastMotionNow < 0 || sim.now < this.lastMotionNow) {
-      this.lastMotionNow = sim.now;
-      this.prevGaryX = g.x;
-      this.prevGaryY = g.y;
-      this.garySpeed = 0;
-    } else if (sim.now > this.lastMotionNow) {
-      const dtSec = (sim.now - this.lastMotionNow) / 1000;
-      const dist = Math.hypot(g.x - this.prevGaryX, g.y - this.prevGaryY);
-      this.garySpeed = dist > 1400 ? 0 : dist / Math.max(1e-4, dtSec) / 40;
-      this.prevGaryX = g.x;
-      this.prevGaryY = g.y;
-      this.lastMotionNow = sim.now;
-    }
+      // Measure each Gary's true sim-px speed in world units/s from position deltas (robust across Matter's velocity scale).
+      if (motionReset) {
+        this.prevGaryPos[slot].x = g.x;
+        this.prevGaryPos[slot].y = g.y;
+        this.garySpeeds[slot] = 0;
+      } else if (motionDtSec > 0) {
+        const dist = Math.hypot(g.x - this.prevGaryPos[slot].x, g.y - this.prevGaryPos[slot].y);
+        this.garySpeeds[slot] = dist > 1400 ? 0 : dist / Math.max(1e-4, motionDtSec) / 40;
+        this.prevGaryPos[slot].x = g.x;
+        this.prevGaryPos[slot].y = g.y;
+      }
 
-    this.footCooldown = Math.max(0, this.footCooldown - dt);
-    if (contact && this.quality !== 'low' && this.footCooldown <= 0) {
-      this.footCooldown = 0.18;
-      const profile = resolveTheme(sim.level.visualTheme ?? 'sunny', sim.level.themeOverrides);
-      const panoStyle = profile.panorama.style;
-      const onIce = sim.terrain.isIceAt(contact.x);
-      const inRidge = g.x >= sim.level.biomes.ridgeX;
-      const inAlpine = g.x >= sim.level.biomes.alpineX;
-      let color = 0xd8ccb4;
-      if (onIce || panoStyle === 'glacier' || (inRidge && panoStyle !== 'volcanic' && panoStyle !== 'desert')) color = 0xedf7ff;
-      else if (panoStyle === 'volcanic' && (inAlpine || inRidge)) color = 0x6b5c58;
-      else if (panoStyle === 'desert') color = 0xe6be78;
-      else if (panoStyle === 'autumn') color = 0xd1a266;
-      const groundY = toY(contact.y);
-      this.spawnPuff(
-        toX(contact.x),
-        groundY + 0.06,
-        0.08,
-        -g.facing * 0.75 + (Math.random() - 0.5) * 0.3,
-        0.55 + Math.random() * 0.25,
-        0,
-        color,
-        0.32,
-        0.9,
-        0.45,
-      );
-    }
+      this.footCooldowns[slot] = Math.max(0, this.footCooldowns[slot] - dt);
+      const slotContact = contacts[slot];
+      if (slotContact && this.quality !== 'low' && this.footCooldowns[slot] <= 0) {
+        this.footCooldowns[slot] = 0.18;
+        const profile = resolveTheme(sim.level.visualTheme ?? 'sunny', sim.level.themeOverrides);
+        const panoStyle = profile.panorama.style;
+        const onIce = sim.terrain.isIceAt(slotContact.x);
+        const inRidge = g.x >= sim.level.biomes.ridgeX;
+        const inAlpine = g.x >= sim.level.biomes.alpineX;
+        let color = 0xd8ccb4;
+        if (onIce || panoStyle === 'glacier' || (inRidge && panoStyle !== 'volcanic' && panoStyle !== 'desert')) color = 0xedf7ff;
+        else if (panoStyle === 'volcanic' && (inAlpine || inRidge)) color = 0x6b5c58;
+        else if (panoStyle === 'desert') color = 0xe6be78;
+        else if (panoStyle === 'autumn') color = 0xd1a266;
+        const groundY = toY(slotContact.y);
+        this.spawnPuff(
+          toX(slotContact.x),
+          groundY + 0.06,
+          0.08,
+          -g.facing * 0.75 + (Math.random() - 0.5) * 0.3,
+          0.55 + Math.random() * 0.25,
+          0,
+          color,
+          0.32,
+          0.9,
+          0.45,
+        );
+      }
 
-    // Comic panic sweat drops arcing off Gary's brow while noticing or chasing a lethal lure.
-    if (
-      this.quality !== 'low' &&
-      !isReducedMotionEnabled() &&
-      g.alive &&
-      !rd &&
-      (g.state === 'notice' || g.state === 'obsess')
-    ) {
-      this.sweatT += dt;
-      if (this.sweatT >= this.sweatGap) {
-        this.sweatT = 0;
-        this.sweatGap = 0.26 + Math.random() * 0.1;
-        const count = Math.random() < 0.45 ? 2 : 1;
-        const hx = toX(g.x) - g.facing * 0.2;
-        const hy = toY(g.y) + 1.05;
-        for (let i = 0; i < count; i++) {
-          this.spawnStreak('chip', {
-            x: hx + (Math.random() - 0.5) * 0.14,
-            y: hy + i * 0.1,
-            z: 0.3,
-            vx: -g.facing * (1.8 + Math.random() * 1.4),
-            vy: 2.1 + Math.random() * 1.2,
-            sx: 0.3,
-            sy: 0.52,
+      // Comic panic sweat drops arcing off Gary's brow while noticing or chasing a lethal lure.
+      if (
+        this.quality !== 'low' &&
+        !reduced &&
+        g.alive &&
+        !slotRd &&
+        (g.state === 'notice' || g.state === 'obsess')
+      ) {
+        this.sweatTimers[slot] += dt;
+        if (this.sweatTimers[slot] >= this.sweatGap) {
+          this.sweatTimers[slot] = 0;
+          this.sweatGap = 0.26 + Math.random() * 0.1;
+          const count = Math.random() < 0.45 ? 2 : 1;
+          const hx = toX(g.x) - g.facing * 0.2;
+          const hy = toY(g.y) + 1.05;
+          for (let i = 0; i < count; i++) {
+            this.spawnStreak('chip', {
+              x: hx + (Math.random() - 0.5) * 0.14,
+              y: hy + i * 0.1,
+              z: 0.3,
+              vx: -g.facing * (1.8 + Math.random() * 1.4),
+              vy: 2.1 + Math.random() * 1.2,
+              sx: 0.3,
+              sy: 0.52,
+              sz: 1,
+              color: 0xa8ecff,
+              opacity: 0.85,
+              maxLife: 0.38,
+              gravity: 14,
+            });
+          }
+        }
+      } else {
+        this.sweatTimers[slot] = 0;
+      }
+
+      // Golden Zeal speed-streak aura when sprint Zeal is high or Gary rockets past 9.5 units/s.
+      const speedWorldPerSec = this.garySpeeds[slot];
+      const vx = g.body.velocity.x;
+      const vy = -g.body.velocity.y;
+      const vLen = Math.hypot(vx, vy);
+      if (
+        this.quality !== 'low' &&
+        !reduced &&
+        g.alive &&
+        !slotRd &&
+        vLen > 0.4 &&
+        (g.zeal > 0.45 || speedWorldPerSec > 9.5)
+      ) {
+        const intensity = Math.max(g.zeal, THREE.MathUtils.clamp((speedWorldPerSec - 9.5) / 6, 0.45, 1));
+        const gap = THREE.MathUtils.lerp(0.11, 0.045, THREE.MathUtils.clamp((intensity - 0.45) / 0.55, 0, 1));
+        this.zealStreakTimers[slot] += dt;
+        if (this.zealStreakTimers[slot] >= gap) {
+          this.zealStreakTimers[slot] = 0;
+          const ux = vx / vLen;
+          const uy = vy / vLen;
+          this.spawnStreak('streak', {
+            x: toX(g.x) - ux * 0.55 + (Math.random() - 0.5) * 0.35,
+            y: toY(g.y) + 0.35 - uy * 0.35 + (Math.random() - 0.5) * 0.4,
+            z: 0.2 + (Math.random() - 0.5) * 0.25,
+            vx: -ux * 3.5,
+            vy: -uy * 3.5,
+            rz: Math.atan2(uy, ux),
+            sx: 0.45 + intensity * 0.35,
+            sy: (Math.random() < 0.5 ? 1 : -1) * 0.34,
             sz: 1,
-            color: 0xa8ecff,
-            opacity: 0.85,
-            maxLife: 0.38,
-            gravity: 14,
+            color: Math.random() < 0.5 ? 0xffe47a : 0xfff6c2,
+            opacity: 0.72,
+            maxLife: 0.22,
           });
         }
+      } else {
+        this.zealStreakTimers[slot] = 0;
       }
-    } else {
-      this.sweatT = 0;
     }
-
-    // Golden Zeal speed-streak aura when sprint Zeal is high or Gary rockets past 9.5 units/s.
-    const speedWorldPerSec = this.garySpeed;
-    const vx = g.body.velocity.x;
-    const vy = -g.body.velocity.y;
-    const vLen = Math.hypot(vx, vy);
-    if (
-      this.quality !== 'low' &&
-      !isReducedMotionEnabled() &&
-      g.alive &&
-      !rd &&
-      vLen > 0.4 &&
-      (g.zeal > 0.45 || speedWorldPerSec > 9.5)
-    ) {
-      const intensity = Math.max(g.zeal, THREE.MathUtils.clamp((speedWorldPerSec - 9.5) / 6, 0.45, 1));
-      const gap = THREE.MathUtils.lerp(0.11, 0.045, THREE.MathUtils.clamp((intensity - 0.45) / 0.55, 0, 1));
-      this.zealStreakT += dt;
-      if (this.zealStreakT >= gap) {
-        this.zealStreakT = 0;
-        const ux = vx / vLen;
-        const uy = vy / vLen;
-        this.spawnStreak('streak', {
-          x: toX(g.x) - ux * 0.55 + (Math.random() - 0.5) * 0.35,
-          y: toY(g.y) + 0.35 - uy * 0.35 + (Math.random() - 0.5) * 0.4,
-          z: 0.2 + (Math.random() - 0.5) * 0.25,
-          vx: -ux * 3.5,
-          vy: -uy * 3.5,
-          rz: Math.atan2(uy, ux),
-          sx: 0.45 + intensity * 0.35,
-          sy: (Math.random() < 0.5 ? 1 : -1) * 0.34,
-          sz: 1,
-          color: Math.random() < 0.5 ? 0xffe47a : 0xfff6c2,
-          opacity: 0.72,
-          maxLife: 0.22,
-        });
-      }
-    } else {
-      this.zealStreakT = 0;
+    if (motionReset || motionDtSec > 0) this.lastMotionNow = sim.now;
+    if (garys.length < 2) {
+      this.heelTimers[1] = 0;
+      this.surfTimers[1] = 0;
+      this.hypeTimers[1] = 0;
+      this.footCooldowns[1] = 0;
+      this.sweatTimers[1] = 0;
+      this.zealStreakTimers[1] = 0;
+      this.garySpeeds[1] = 0;
     }
 
     updateTetherCrackleFx(this.host, dt, sim);
@@ -1182,6 +1208,7 @@ export class Fx {
 
     // Update instanced puffs (compact swap-remove).
     if (this.puffCount > 0) {
+      const drag = Math.pow(0.92, dt * 60);
       let i = 0;
       while (i < this.puffCount) {
         const p = this.puffSlots[i];
@@ -1195,9 +1222,9 @@ export class Fx {
           if (i < last) copyPuffSlot(p, this.puffSlots[last]);
           continue;
         }
-        p.vx *= 0.92;
-        p.vy *= 0.92;
-        p.vz *= 0.92;
+        p.vx *= drag;
+        p.vy *= drag;
+        p.vz *= drag;
         const scale = p.baseScale * (1 + k * p.grow);
         const opacity = (p.hasCeil ? 0.58 : 0.9) * (1 - k);
         this.writePuffInstance(i, p, opacity, scale);

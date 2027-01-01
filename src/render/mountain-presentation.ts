@@ -6,7 +6,9 @@ import type { AudacityRun } from '../sim/audacity';
 import type { BlunderRun } from '../sim/blunder';
 import { StormCloud } from '../sim/hazards';
 import { audacity } from '../sim/levels/mt-audacity';
+import { blunder } from '../sim/levels/mt-blunder';
 import { mirage } from '../sim/levels/mt-mirage';
+import { sizzle } from '../sim/levels/mt-sizzle';
 import type { MirageRun } from '../sim/mirage';
 import type { SizzleRun } from '../sim/sizzle';
 import type { Sim, SimEvent } from '../sim/sim';
@@ -69,8 +71,60 @@ export interface MountainStormMood {
   tintSunGlow?: boolean;
 }
 
+/** Inclusive or padded horizontal span in sim pixels. */
+export interface SimXSpan {
+  readonly x1: number;
+  readonly x2: number;
+}
+
+/** Water-face cutout and bank-tinting basin for a mountain's carved ponds/creeks/flumes. */
+export interface TerrainWaterCutout extends SimXSpan {
+  /** Horizontal face padding (px) when classifying upward faces as pond bed. */
+  readonly facePadX: number;
+  /** Paint upward faces as pond bed when triangle midSimY > faceMinY. */
+  readonly faceMinY: number;
+  /** Water surface Y used to tint surrounding rock banks. */
+  readonly surfaceY: number;
+  /** Basin floor Y used to fade bank silt tinting downward. */
+  readonly floorY: number;
+}
+
+/** Chasm/gorge cutout and wall-darkening pit for a mountain's carved spans. */
+export interface TerrainChasmCutout extends SimXSpan {
+  /** Horizontal face padding (px) when classifying upward faces as chasm floor. */
+  readonly facePadX: number;
+  /** Paint upward faces as chasm floor when triangle midSimY > faceMinY. */
+  readonly faceMinY: number;
+  /** Top rim Y used to darken vertical pit walls. */
+  readonly topY: number;
+  /** Pit floor Y used to bound vertical pit-wall darkening. */
+  readonly floorY: number;
+}
+
+/** Per-mountain terrain geometry cutouts consumed by `world-terrain.ts`. */
+export interface MountainTerrainCutouts {
+  readonly waterBasins: readonly TerrainWaterCutout[];
+  readonly chasmPits: readonly TerrainChasmCutout[];
+  /** Spans where the front turf lip and glossy ice sheen strip are omitted. */
+  readonly skipLipSpans: readonly SimXSpan[];
+}
+
+/** Per-mountain trail bounds for decorative scenery prop patches (e.g. Blunder chanterelles). */
+export interface SceneryPropBounds {
+  readonly maxX: number;
+  readonly excludeSpans: readonly SimXSpan[];
+}
+
 /** Synchronous presentation hooks the renderer queries for the active mountain(s). All hooks are optional. */
 export interface MountainPresentation {
+  /** Optional terrain cutouts/tint basins for mountains with carved creeks, flumes, or gorges. */
+  readonly terrainCutouts?: MountainTerrainCutouts;
+  /** Optional X spans where background/foreground scenery keeps interactive set-pieces unobstructed. */
+  readonly sceneryClearSpans?: readonly SimXSpan[];
+  /** Optional padded X spans where scenery props must never spawn over carved water/gorges. */
+  readonly sceneryBlockedSpans?: readonly SimXSpan[];
+  /** Optional trail bounds for mountain-specific decorative prop patches (e.g. Blunder chanterelles). */
+  readonly sceneryPropBounds?: SceneryPropBounds;
   /** World-unit clearance above Gary's rig root for speech bubbles, or null for the default head anchor. */
   headClearance?(sim: Sim, slot: 1 | 2): number | null;
   onEvents?(sim: Sim, events: readonly SimEvent[], ctx: MountainPresentationEventContext): MountainPresentationEventResult | void;
@@ -104,9 +158,92 @@ export function createSunnyPresentation(_sim: Sim): MountainPresentation {
   };
 }
 
+const BLUNDER_TERRAIN_CUTOUTS: MountainTerrainCutouts = {
+  waterBasins: [
+    {
+      x1: blunder.barrel.creek.x1,
+      x2: blunder.barrel.creek.x2,
+      facePadX: 2,
+      faceMinY: blunder.barrel.creek.surfaceY - 12,
+      surfaceY: blunder.barrel.creek.surfaceY,
+      floorY: blunder.barrel.creek.floorY,
+    },
+    {
+      x1: blunder.flume.gapX1,
+      x2: blunder.flume.gapX2,
+      facePadX: 6,
+      faceMinY: 4175,
+      surfaceY: 4195,
+      floorY: blunder.flume.gapFloorY,
+    },
+    {
+      x1: blunder.flume.splashPond.x1,
+      x2: blunder.flume.splashPond.x2,
+      facePadX: 2,
+      faceMinY: blunder.flume.splashPond.surfaceY - 8,
+      surfaceY: blunder.flume.splashPond.surfaceY,
+      floorY: blunder.flume.splashPond.floorY,
+    },
+  ],
+  chasmPits: [
+    {
+      x1: blunder.bridge.x1,
+      x2: blunder.bridge.x2,
+      facePadX: 2,
+      faceMinY: 3950,
+      topY: Math.min(blunder.bridge.leftY, blunder.bridge.rightY),
+      floorY: blunder.bridge.floorY,
+    },
+    {
+      x1: blunder.flume.gapX1,
+      x2: blunder.flume.gapX2,
+      facePadX: 2,
+      faceMinY: Infinity,
+      topY: 4150,
+      floorY: blunder.flume.gapFloorY,
+    },
+    {
+      x1: blunder.lookout.gorgeX1,
+      x2: blunder.lookout.gorgeX2,
+      facePadX: 2,
+      faceMinY: 3690,
+      topY: 3660,
+      floorY: blunder.lookout.gorgeFloorY,
+    },
+  ],
+  skipLipSpans: [
+    { x1: blunder.barrel.creek.x1, x2: blunder.barrel.creek.x2 },
+    { x1: blunder.bridge.x1, x2: blunder.bridge.x2 },
+    { x1: blunder.flume.gapX1, x2: blunder.flume.gapX2 },
+    { x1: blunder.flume.splashPond.x1, x2: blunder.flume.splashPond.x2 },
+    { x1: blunder.lookout.gorgeX1, x2: blunder.lookout.gorgeX2 },
+  ],
+};
+
+const BLUNDER_SCENERY_BLOCKED: readonly SimXSpan[] = [
+  { x1: blunder.barrel.creek.x1 - 35, x2: blunder.barrel.creek.x2 + 35 },
+  { x1: blunder.bridge.x1 - 50, x2: blunder.bridge.x2 + 50 },
+  { x1: blunder.flume.gapX1 - 35, x2: blunder.flume.gapX2 + 35 },
+  { x1: blunder.lookout.gorgeX1 - 45, x2: blunder.lookout.gorgeX2 + 45 },
+];
+
+const BLUNDER_CLEAR_SPANS: readonly SimXSpan[] = blunder.clearSpans.map(([x1, x2]) => ({ x1, x2 }));
+const BLUNDER_PROP_BOUNDS: SceneryPropBounds = {
+  maxX: blunder.lookout.triggerX,
+  excludeSpans: [{ x1: blunder.flume.startX, x2: blunder.flume.splashPond.x2 }],
+};
+
 /** Mt. Blunder: chase/crossing pullbacks, lookout framing, supercell storm mood, arrival ease. */
-export function createBlunderPresentation(_sim: Sim): MountainPresentation {
+export function createBlunderPresentation(sim: Sim): MountainPresentation {
   return {
+    ...(sim.level.blunder
+      ? {
+          terrainCutouts: BLUNDER_TERRAIN_CUTOUTS,
+          sceneryClearSpans: BLUNDER_CLEAR_SPANS,
+          sceneryBlockedSpans: BLUNDER_SCENERY_BLOCKED,
+          sceneryPropBounds: BLUNDER_PROP_BOUNDS,
+        }
+      : {}),
     frameCamera(sim, _dt, ctx) {
       const blunder = sim.getDirector<BlunderRun>('blunder');
       if (!blunder) return;
@@ -239,9 +376,13 @@ export function createWinterPresentation(_sim: Sim): MountainPresentation {
   };
 }
 
+const SIZZLE_CLEAR_SPANS: readonly SimXSpan[] = sizzle.clearSpans.map(([x1, x2]) => ({ x1, x2 }));
+const MIRAGE_CLEAR_SPANS: readonly SimXSpan[] = mirage.clearSpans.map(([x1, x2]) => ({ x1, x2 }));
+
 /** Mt. Sizzle: climax/crossing pullbacks. */
-export function createSizzlePresentation(_sim: Sim): MountainPresentation {
+export function createSizzlePresentation(sim: Sim): MountainPresentation {
   return {
+    ...(sim.level.sizzle ? { sceneryClearSpans: SIZZLE_CLEAR_SPANS } : {}),
     frameCamera(sim, _dt, ctx) {
       const sizzle = sim.getDirector<SizzleRun>('sizzle');
       if (!sizzle || ctx.title || ctx.reducedMotion) return { distOffset: 0 };
@@ -251,8 +392,9 @@ export function createSizzlePresentation(_sim: Sim): MountainPresentation {
 }
 
 /** Mt. Mirage: hourglass look-ahead bias, climax/gallery pullbacks. */
-export function createMiragePresentation(_sim: Sim): MountainPresentation {
+export function createMiragePresentation(sim: Sim): MountainPresentation {
   return {
+    ...(sim.level.mirage ? { sceneryClearSpans: MIRAGE_CLEAR_SPANS } : {}),
     lookAheadY(sim) {
       if (!sim.getDirector<MirageRun>('mirage')) return;
       const g = sim.gary;
@@ -268,8 +410,9 @@ export function createMiragePresentation(_sim: Sim): MountainPresentation {
 }
 
 /** Mt. Audacity: custom finale framing, spire/void look-ahead, void rim, sun hiding, event punches. */
-export function createAudacityPresentation(_sim: Sim): MountainPresentation {
+export function createAudacityPresentation(sim: Sim): MountainPresentation {
   return {
+    ...(sim.level.audacity ? { sceneryClearSpans: audacity.clearSpans } : {}),
     onEvents(_sim, events, ctx) {
       if (ctx.reducedMotion) return;
       let camPunch: number | undefined;

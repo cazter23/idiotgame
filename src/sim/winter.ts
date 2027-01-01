@@ -137,6 +137,9 @@ export class WinterRun {
 
   get ride(): Ride | null { return this.riders[1].ride; }
   set ride(v: Ride | null) { this.riders[1].ride = v; }
+  isRiding(g: Gary): boolean {
+    return this.riders[this.slotOf(g)].ride !== null;
+  }
   get angle(): number { return this.riders[1].angle; }
   set angle(v: number) { this.riders[1].angle = v; }
   get previousAngle(): number { return this.riders[1].previousAngle; }
@@ -634,10 +637,10 @@ export class WinterRun {
     const seen = r.warnings.get(x);
     if (seen === undefined) {
       r.warnings.set(x, now);
-      if (!r.crushing && !this.wave?.burial) g.say('?', 500, 'notice');
+      if (!r.crushing && !this.wave?.burialFor(g)) g.say('?', 500, 'notice');
     } else if (now - seen >= 500) {
       r.tempted.add(x);
-      if (!r.crushing && !this.wave?.burial) {
+      if (!r.crushing && !this.wave?.burialFor(g)) {
         g.say(line, 1100, 'lure');
         this.sim.message(help, 1650);
       }

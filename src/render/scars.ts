@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Sim, SimEvent } from '../sim/sim';
 import { toX, toY } from './coords';
+import { activeGarys } from './mountain-kit';
 
 /** Hard cap per scar type so persistent run scarring never grows unbounded. */
 export const MAX_SCARS_PER_TYPE = 24;
@@ -59,7 +60,7 @@ export class RunScars {
   private frost: ScarPool;
   private ember: ScarPool;
   private emberActive = false;
-  private frostTimer = 0;
+  private frostTimers: [number, number] = [0, 0];
   private rngState = 0x51a7f391;
   private geometries: THREE.BufferGeometry[] = [];
   private materials: THREE.Material[] = [];
@@ -140,7 +141,7 @@ export class RunScars {
       pool.mesh.count = 0;
     }
     this.emberActive = false;
-    this.frostTimer = 0;
+    this.frostTimers = [0, 0];
     this.rngState = 0x51a7f391;
   }
 
@@ -322,19 +323,23 @@ export class RunScars {
       }
     }
 
-    const g = sim.gary;
-    if (g.isSurfing(sim.now)) {
-      this.frostTimer += dt;
-      while (this.frostTimer >= FROST_INTERVAL) {
-        this.frostTimer -= FROST_INTERVAL;
-        // Frost skids are elongated smears aligned along the trail slope (rot = 0).
-        if (this.onSolidGround(sim, g.x)) {
-          this.add(this.frost, sim, g.x, 0.82, 1, 1.55, 0.55, { rot: 0 });
+    const garys = activeGarys(sim);
+    for (let slot = 0; slot < Math.min(2, garys.length); slot++) {
+      const g = garys[slot];
+      if (g.isSurfing(sim.now)) {
+        this.frostTimers[slot] += dt;
+        while (this.frostTimers[slot] >= FROST_INTERVAL) {
+          this.frostTimers[slot] -= FROST_INTERVAL;
+          // Frost skids are elongated smears aligned along the trail slope (rot = 0).
+          if (this.onSolidGround(sim, g.x)) {
+            this.add(this.frost, sim, g.x, 0.82, 1, 1.55, 0.55, { rot: 0 });
+          }
         }
+      } else {
+        this.frostTimers[slot] = 0;
       }
-    } else {
-      this.frostTimer = 0;
     }
+    if (garys.length < 2) this.frostTimers[1] = 0;
   }
 
   dispose() {

@@ -50,6 +50,7 @@ import { RunSummary, type RunCompletionMeta, type SprintLeaderboardSummaryState 
 import { closeSprintGuideIfOpen, isSprintGuideOpen, openSprintGuide } from './sprint-guide';
 import type { SprintRecord } from './run-records';
 import { formatKeyLabel, type GameSettings, type SettingsStore } from './settings';
+import { escapeHtml } from './run-summary/helpers';
 import { SettingsPanel } from './settings-panel';
 import { backpack, rankBadge } from './title-art';
 import {
@@ -552,6 +553,9 @@ export class Pause {
           likeBtn.textContent = `${res.liked ? '♥' : '♡'} ${res.likes}`;
           this.hooks.onCue('paper');
         })
+        .catch((err) => {
+          console.error('Failed to toggle course like:', err);
+        })
         .finally(() => { likeBtn.disabled = false; });
     });
 
@@ -561,10 +565,12 @@ export class Pause {
     copyBtn.addEventListener('click', () => {
       const url = buildCourseShareUrl(course.shortCode, resolveShareBaseUrl());
       if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-        void navigator.clipboard.writeText(url).then(() => {
-          copyBtn.textContent = 'Copied!';
-          window.setTimeout(() => { copyBtn.textContent = 'Copy Link'; }, 1500);
-        });
+        void navigator.clipboard.writeText(url)
+          .then(() => {
+            copyBtn.textContent = 'Copied!';
+            window.setTimeout(() => { copyBtn.textContent = 'Copy Link'; }, 1500);
+          })
+          .catch(() => {});
       }
     });
 
@@ -1063,7 +1069,7 @@ export class Pause {
     this.muteBtn.setAttribute('aria-pressed', String(s.muted));
     this.muteBtn.setAttribute('aria-label', muteLabel);
     this.muteBtn.title = isTouch ? muteLabel : `${muteLabel} (${formatKeyLabel(s.keybinds.mute)})`;
-    const pauseKey = formatKeyLabel(s.keybinds.pause);
+    const pauseKey = escapeHtml(formatKeyLabel(s.keybinds.pause));
     const halo = `<span class="pause-pill-halo" aria-hidden="true">${HALO_ICON}</span>`;
     this.pill.innerHTML = isTouch
       ? `${halo}<b>Paused</b> · tap to resume`

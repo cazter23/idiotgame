@@ -253,6 +253,10 @@ export const SOUNDTRACK = {
   crossfade: 0.8,
   /** Fast fade-out when Gary reaches the summit so the fanfare resets the ear cleanly. */
   summitFadeOut: 0.35,
+  /** Seconds before Score retries a soundtrack whose fetch/decode failed. */
+  trackRetryCooldown: 20,
+  /** Maximum fetch attempts per soundtrack in a session so persistent failures stay bounded. */
+  trackMaxAttempts: 3,
   /** Amplitude threshold used to trim leading/trailing MP3 encoder padding for tighter loops. */
   silenceThreshold: 0.004,
 };

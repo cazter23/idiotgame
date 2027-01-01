@@ -94,7 +94,7 @@ npm run typecheck        # strict TypeScript check (game, tests, scripts)
 npm test                 # headless test suite
 npm run build            # static production build in dist/
 npm run sim -- 60        # watch a 60 s headless run with no god helping
-npm run bot              # automated bot across all mountains
+npm run bot              # automated bot (tutorial by default; pass --level=<id>)
 ```
 
 **URL Shortcuts:**

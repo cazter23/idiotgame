@@ -1,13 +1,13 @@
 import {
   CUSTOM_ITEM_BOUNDS,
   CUSTOM_LIMITS,
-  GROUND_Y_OFFSET_KIND_SET,
   getTriggerPadTargets,
   sampleSurfaceY,
   type CustomItem,
   type CustomItemKind,
   type CustomLevelDoc,
 } from '../sim/custom-level';
+import { GROUND_Y_OFFSET_KIND_SET } from '../sim/custom-registry';
 import type { Pt } from '../sim/level';
 import {
   CUTOUT_SET,
@@ -140,23 +140,15 @@ export function applyItemAnchorY(
     case 'rubberStamp':
       item.hoverHeight = clamp(snapVal(gy - targetAnchorY), B.rubberStampHoverHeight.min, B.rubberStampHoverHeight.max);
       break;
-    case 'bear':
-    case 'goat':
-    case 'chomper':
-    case 'geyser':
-    case 'mushroom':
-    case 'prop':
-    case 'checkpoint':
-    case 'triggerPad':
-    case 'quipTrigger': {
-      const lift = getEditorItemAnchor(item, surface).y - gy - (item.yOffset ?? 0);
+    default: {
+      if (!GROUND_Y_OFFSET_KIND_SET.has(item.kind)) break;
+      const groundItem = item as unknown as { yOffset?: number };
+      const lift = getEditorItemAnchor(item, surface).y - gy - (groundItem.yOffset ?? 0);
       const nextOffset = clamp(snapVal(targetAnchorY - gy - lift), B.groundItemYOffset.min, B.groundItemYOffset.max);
-      if (nextOffset === 0) delete item.yOffset;
-      else item.yOffset = nextOffset;
+      if (nextOffset === 0) delete groundItem.yOffset;
+      else groundItem.yOffset = nextOffset;
       break;
     }
-    default:
-      break;
   }
 }
 
@@ -302,11 +294,11 @@ export function nudgeNodes(doc: CustomLevelDoc, indices: readonly number[], dx: 
       maxDx = Math.min(maxDx, -slack / 2);
     }
   }
-  const clampedDx = minDx <= maxDx ? clamp(dx, minDx, maxDx) : 0;
+  const clampedDx = dx === 0 ? 0 : minDx <= maxDx ? clamp(dx, minDx, maxDx) : 0;
   for (const idx of sorted) {
     const pt = doc.surface[idx];
     if (!pt) continue;
-    if (idx !== 0) pt.x = Math.round(clamp(pt.x + clampedDx, -320, doc.summitX + 480));
+    if (idx !== 0 && clampedDx !== 0) pt.x = Math.round(clamp(pt.x + clampedDx, -320, doc.summitX + 480));
     pt.y = Math.round(clamp(pt.y + dy, SURFACE_Y_MIN, SURFACE_Y_MAX));
   }
   // Keep sorted ordering intact in case duplicate X values were clamped together.

@@ -154,6 +154,15 @@ export function getMountainViewEntries(): readonly (readonly [MountainViewKey, M
   return [...registeredViews.entries()];
 }
 
+/** Return synchronous presentation hooks for every active mountain director on `sim`, in priority order. */
+export function getActiveMountainPresentations(sim: Sim): readonly MountainPresentation[] {
+  const out: MountainPresentation[] = [];
+  for (const [, spec] of registeredViews) {
+    if (spec.isActive(sim) && spec.createPresentation) out.push(spec.createPresentation(sim));
+  }
+  return out;
+}
+
 /** Register an expansion mountain view; returns an idempotent unregister function. */
 export function registerMountainView(key: MountainViewKey, spec: MountainViewSpec): () => void {
   if (registeredViews.has(key)) throw new Error(`Mountain view already registered: ${key}`);

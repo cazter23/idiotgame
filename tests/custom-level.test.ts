@@ -6,8 +6,10 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import Matter from 'matter-js';
 import {
+  CODEC_ITEM_KINDS,
   CUSTOM_CODE_PREFIX,
   CUSTOM_CODE_PREFIX_V2,
+  assertCodecItemKindsInSync,
   buildCustomShareUrl,
   decodeCustomLevel,
   encodeCustomLevel,
@@ -500,6 +502,93 @@ test('decodeCustomLevel safely rejects corrupted, truncated, malformed, and over
     if (!res.ok) {
       assert.ok(typeof res.error === 'string' && res.error.length > 0);
     }
+  }
+});
+
+test('seeded codec fuzzing never throws and always returns a structured decode result', () => {
+  let state = 0x9e3779b9;
+  const rand = () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const pick = (n: number) => Math.floor(rand() * n);
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+  const randomCode = (prefix: string, len: number) => {
+    let out = prefix;
+    for (let i = 0; i < len; i++) out += alphabet[pick(alphabet.length)];
+    return out;
+  };
+  const assertStructured = (input: string) => {
+    const res = decodeCustomLevel(input);
+    assert.equal(typeof res.ok, 'boolean');
+    if (!res.ok) {
+      assert.ok(typeof res.error === 'string' && res.error.length > 0);
+      return;
+    }
+    const doc = res.doc;
+    assert.equal(typeof doc.id, 'string');
+    assert.equal(typeof doc.name, 'string');
+    assert.ok(Number.isFinite(doc.summitX));
+    assert.ok(Array.isArray(doc.surface));
+    assert.ok(Array.isArray(doc.items));
+    assert.doesNotThrow(() => normalizeCustomLevel(doc));
+  };
+
+  // Random base64url payloads and arbitrary unicode/text under both wire prefixes.
+  for (let i = 0; i < 120; i++) {
+    const prefix = i % 2 === 0 ? CUSTOM_CODE_PREFIX : CUSTOM_CODE_PREFIX_V2;
+    assertStructured(randomCode(prefix, 1 + pick(180)));
+  }
+  for (let i = 0; i < 40; i++) {
+    let raw = '';
+    const len = pick(80);
+    for (let j = 0; j < len; j++) raw += String.fromCharCode(pick(0x1200));
+    assertStructured(raw);
+  }
+
+  // Truncated and bit-flipped valid KGA1_/KGA2_ payloads.
+  const validCodes = [
+    encodeCustomLevel(makeAll25ItemsDoc()),
+    encodeCustomLevel(makeAll41ItemsV2Doc()),
+    ...CUSTOM_TEMPLATES.map((tpl) => encodeCustomLevel(tpl.build())),
+  ];
+  assert.ok(validCodes.some((code) => code.startsWith(CUSTOM_CODE_PREFIX)));
+  assert.ok(validCodes.some((code) => code.startsWith(CUSTOM_CODE_PREFIX_V2)));
+  for (const code of validCodes) {
+    for (let i = 0; i < 20; i++) assertStructured(code.slice(0, pick(code.length)));
+    for (let i = 0; i < 30; i++) {
+      const pos = 5 + pick(Math.max(1, code.length - 5));
+      const replacement = i % 3 === 0 ? '!' : alphabet[pick(alphabet.length)];
+      assertStructured(code.slice(0, pos) + replacement + code.slice(pos + 1));
+    }
+  }
+
+  // Extreme numbers encoded through the public encoder must either reject or decode safely.
+  const base = createBlankCustomLevel('Extreme Numbers');
+  const extremeDocs = [
+    { ...base, summitX: 1e308 },
+    { ...base, summitX: -1e308 },
+    { ...base, surface: [{ x: 1e308, y: -1e308 }, { x: -1e308, y: 1e308 }] },
+    { ...base, items: [{ id: 'x', kind: 'pond', x: 1e12, width: Number.MAX_VALUE, depth: -Number.MAX_VALUE }] },
+    { ...base, items: [{ id: 'nan', kind: 'bear', x: Number.NaN, patrolHalfWidth: Infinity }] },
+    { ...base, seed: Number.MAX_SAFE_INTEGER, clearTimeMs: -1e15 },
+  ] as CustomLevelDoc[];
+  for (const doc of extremeDocs) {
+    assert.doesNotThrow(() => assertStructured(encodeCustomLevel(doc)));
+  }
+
+  // Valid docs still round-trip exactly under the same seeded run.
+  for (const doc of [
+    makeAll25ItemsDoc(),
+    makeAll41ItemsV2Doc(),
+    ...CUSTOM_TEMPLATES.map((tpl) => tpl.build()),
+  ]) {
+    const res = decodeCustomLevel(encodeCustomLevel(doc));
+    assert.equal(res.ok, true);
+    if (res.ok) assert.deepEqual(res.doc, doc);
   }
 });
 
@@ -1094,4 +1183,111 @@ test('custom registry module graph stays acyclic and duplicate kind tables stay 
   assert.ok(!/new Set<CustomItemKind>\(\[\s*['"]geyser['"]/.test(geometrySrc), 'no literal phase-stagger set in item-geometry');
   assert.ok(!/Record<CustomItemKind,\s*string\s*\|\s*null>/.test(compileSrc), 'compile must not define an inline hazard-chip label map');
   assert.ok(compileSrc.includes('CUSTOM_ITEM_REGISTRY[item.kind].hazardChipLabel'), 'compile reads chip labels from the registry');
+});
+
+test('custom-codec bounds biomes and cableCar, verifies ITEM_KINDS sync, and survives deterministic fuzzing', () => {
+  // 1) Sync helper enforces 1:1 order & completeness against ALL_CUSTOM_ITEM_KINDS.
+  assert.doesNotThrow(() => assertCodecItemKindsInSync());
+  assert.deepEqual(CODEC_ITEM_KINDS, ALL_CUSTOM_ITEM_KINDS);
+  assert.throws(() => assertCodecItemKindsInSync(CODEC_ITEM_KINDS.slice(0, -1), ALL_CUSTOM_ITEM_KINDS));
+  const swapped = [...CODEC_ITEM_KINDS];
+  [swapped[0], swapped[1]] = [swapped[1], swapped[0]];
+  assert.throws(() => assertCodecItemKindsInSync(swapped, ALL_CUSTOM_ITEM_KINDS));
+
+  // 2) Out-of-bounds or inverted biomes and out-of-bounds midground.cableCar are rejected.
+  const baseV2 = createBlankCustomLevel('Codec Bounds', 'sunny');
+  baseV2.version = CUSTOM_LEVEL_V2;
+  const badBiomes: Array<{ alpineX: number; ridgeX: number; blend?: number }> = [
+    { alpineX: 5000, ridgeX: 2000 },       // inverted
+    { alpineX: -5000, ridgeX: 2000 },      // below min
+    { alpineX: 1000, ridgeX: 90_000 },     // above max
+  ];
+  for (const biomes of badBiomes) {
+    const code = encodeCustomLevel({ ...baseV2, biomes });
+    assert.equal(decodeCustomLevel(code).ok, false, `expected invalid biomes ${JSON.stringify(biomes)} to be rejected`);
+  }
+  const okBiomesCode = encodeCustomLevel({ ...baseV2, biomes: { alpineX: 1200, ridgeX: 2400, blend: 200 } });
+  assert.equal(decodeCustomLevel(okBiomesCode).ok, true);
+
+  const badCableCars: Array<{ x1: number; x2: number }> = [
+    { x1: -2500, x2: 1000 },
+    { x1: 1000, x2: 35_000 },
+    { x1: 2000, x2: 800 }, // inverted
+  ];
+  for (const cableCar of badCableCars) {
+    const code = encodeCustomLevel({ ...baseV2, midground: { cableCar } });
+    assert.equal(decodeCustomLevel(code).ok, false, `expected out-of-range cableCar ${JSON.stringify(cableCar)} to be rejected`);
+  }
+  const okCableCode = encodeCustomLevel({ ...baseV2, midground: { cableCar: { x1: 800, x2: 2000 } } });
+  assert.equal(decodeCustomLevel(okCableCode).ok, true);
+
+  // 3) Deterministic seeded fuzz loop: mutated, truncated, spliced, and random strings never throw and stay bounded.
+  const seeds = [
+    encodeCustomLevel(CUSTOM_TEMPLATES[0].build()),
+    encodeCustomLevel(CUSTOM_TEMPLATES[1].build()),
+    encodeCustomLevel(CUSTOM_TEMPLATES[4].build()),
+    encodeCustomLevel(makeAll41ItemsV2Doc()),
+  ];
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_!@#[]{}":, ';
+  let state = 0x517cc1b7;
+  const rng = () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const randInt = (n: number) => Math.floor(rng() * n);
+
+  for (let i = 0; i < 400; i++) {
+    const base = seeds[randInt(seeds.length)];
+    const mode = i % 5;
+    let candidate: string;
+    if (mode === 0) {
+      // Truncate at random offset.
+      candidate = base.slice(0, randInt(base.length));
+    } else if (mode === 1) {
+      // Flip 1..6 random characters in payload.
+      const chars = base.split('');
+      const flips = 1 + randInt(6);
+      for (let f = 0; f < flips; f++) {
+        const pos = 5 + randInt(Math.max(1, chars.length - 5));
+        chars[pos] = alphabet[randInt(alphabet.length)];
+      }
+      candidate = chars.join('');
+    } else if (mode === 2) {
+      // Splice prefix of one code with tail of another.
+      const other = seeds[randInt(seeds.length)];
+      const cutA = randInt(base.length);
+      const cutB = randInt(other.length);
+      candidate = base.slice(0, cutA) + other.slice(cutB);
+    } else if (mode === 3) {
+      // Random prefix + random bytes.
+      const prefix = rng() < 0.5 ? CUSTOM_CODE_PREFIX : CUSTOM_CODE_PREFIX_V2;
+      const len = randInt(160);
+      let body = '';
+      for (let k = 0; k < len; k++) body += alphabet[randInt(alphabet.length)];
+      candidate = prefix + body;
+    } else {
+      // Swap v1/v2 prefix on a valid payload.
+      candidate = (base.startsWith(CUSTOM_CODE_PREFIX_V2) ? CUSTOM_CODE_PREFIX : CUSTOM_CODE_PREFIX_V2) + base.slice(5);
+    }
+
+    const res = decodeCustomLevel(candidate);
+    assert.equal(typeof res.ok, 'boolean');
+    if (res.ok) {
+      assert.ok(res.doc.surface.length >= 2 && res.doc.surface.length <= CUSTOM_LIMITS.maxNodes);
+      assert.ok(res.doc.items.length <= CUSTOM_LIMITS.maxItems);
+      assert.ok(Number.isFinite(res.doc.summitX) && res.doc.summitX >= 100 && res.doc.summitX <= 50_000);
+      if (res.doc.biomes) {
+        assert.ok(res.doc.biomes.alpineX <= res.doc.biomes.ridgeX);
+        assert.ok(res.doc.biomes.alpineX >= -2000 && res.doc.biomes.ridgeX <= 50_000);
+      }
+      if (res.doc.midground?.cableCar) {
+        assert.ok(res.doc.midground.cableCar.x1 >= -2000 && res.doc.midground.cableCar.x1 <= 30_000);
+        assert.ok(res.doc.midground.cableCar.x2 >= -2000 && res.doc.midground.cableCar.x2 <= 30_000);
+      }
+    } else {
+      assert.ok(typeof res.error === 'string' && res.error.length > 0);
+    }
+  }
 });

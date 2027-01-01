@@ -41,6 +41,7 @@ export function visualSignature(doc: CustomLevelDoc): string {
 export interface DragBaseline {
   readonly gameplaySig: string;
   readonly visualSig: string;
+  readonly snapshot: CustomLevelDoc;
 }
 
 export interface CommitBaseline {
@@ -111,6 +112,7 @@ export class EditorHistory {
     return {
       gameplaySig: this.dragGameplaySig!,
       visualSig: this.dragVisualSig!,
+      snapshot: this.dragSnapshot,
     };
   }
 

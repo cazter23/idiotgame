@@ -1,4 +1,4 @@
-import { BEEHIVE, MUSHROOM, STORM, UPDRAFT } from '../sim/config';
+import { BEEHIVE, STORM } from '../sim/config';
 import {
   CUSTOM_ITEM_BOUNDS,
   CUSTOM_LIMITS,
@@ -14,6 +14,7 @@ import {
   GROUND_ANCHORED_ITEM_KINDS,
   NON_HAZARD_ITEM_KINDS,
   PHASE_STAGGER_ITEM_KINDS,
+  getRegisteredItemSpan,
 } from '../sim/custom-registry';
 import type { Pt } from '../sim/level';
 import type { RepeatAlign } from './settings';
@@ -143,107 +144,7 @@ export function getEditorItemAnchor(item: CustomItem, surface: readonly Pt[]): P
 }
 
 export function getEditorItemSpan(item: CustomItem): { x1: number; x2: number } {
-  switch (item.kind) {
-    case 'pond':
-    case 'chasm':
-    case 'lavaPit':
-    case 'quicksand':
-    case 'crumbleBridge':
-    case 'platform':
-    case 'movingPlatform':
-    case 'iceZone':
-    case 'windZone':
-    case 'powderZone':
-    case 'screeZone':
-    case 'cornice': {
-      const half = item.width * 0.5;
-      if (item.kind === 'movingPlatform') {
-        return { x1: Math.min(item.x, item.x + item.dx) - half, x2: Math.max(item.x, item.x + item.dx) + half };
-      }
-      return { x1: item.x - half, x2: item.x + half };
-    }
-    case 'updraft': {
-      const half = (item.width ?? UPDRAFT.width) * 0.5;
-      return { x1: item.x - half, x2: item.x + half };
-    }
-    case 'rotatingSlab':
-      return { x1: item.x - item.length * 0.5, x2: item.x + item.length * 0.5 };
-    case 'bear':
-      return {
-        x1: item.x - (item.patrolHalfWidth ?? CUSTOM_ITEM_BOUNDS.patrolHalfWidth.bearDefault),
-        x2: item.x + (item.patrolHalfWidth ?? CUSTOM_ITEM_BOUNDS.patrolHalfWidth.bearDefault),
-      };
-    case 'goat':
-      return {
-        x1: item.x - (item.patrolHalfWidth ?? CUSTOM_ITEM_BOUNDS.patrolHalfWidth.goatDefault),
-        x2: item.x + (item.patrolHalfWidth ?? CUSTOM_ITEM_BOUNDS.patrolHalfWidth.goatDefault),
-      };
-    case 'dustDevil':
-      return {
-        x1: item.x - (item.patrolHalfWidth ?? CUSTOM_ITEM_BOUNDS.patrolHalfWidth.dustDevilDefault),
-        x2: item.x + (item.patrolHalfWidth ?? CUSTOM_ITEM_BOUNDS.patrolHalfWidth.dustDevilDefault),
-      };
-    case 'hallMonitor':
-      return {
-        x1: item.x - (item.patrolHalfWidth ?? CUSTOM_ITEM_BOUNDS.patrolHalfWidth.monitorDefault),
-        x2: item.x + (item.patrolHalfWidth ?? CUSTOM_ITEM_BOUNDS.patrolHalfWidth.monitorDefault),
-      };
-    case 'boulderZone':
-    case 'snowballZone': {
-      const half = (item.triggerWidth ?? CUSTOM_ITEM_BOUNDS.boulderTriggerWidth.default) * 0.5;
-      const sx = item.x + (item.spawnOffsetX ?? CUSTOM_ITEM_BOUNDS.boulderSpawnOffsetX.default);
-      return { x1: Math.min(item.x - half, sx), x2: Math.max(item.x + half, sx) };
-    }
-    case 'lavaVent': {
-      const trig = getLavaVentTriggerBounds(item);
-      const tx = item.x + (item.targetOffsetX ?? CUSTOM_ITEM_BOUNDS.lavaVentTargetOffsetX.default);
-      return { x1: Math.min(item.x, trig.fromX, tx), x2: Math.max(item.x, trig.toX, tx) };
-    }
-    case 'mushroom': {
-      const r = item.radius ?? MUSHROOM.radius;
-      return { x1: item.x - r, x2: item.x + r };
-    }
-    case 'sunPendulum': {
-      const reach =
-        Math.sin(Math.min(Math.PI / 2, item.maxAngle ?? CUSTOM_ITEM_BOUNDS.sunPendulumMaxAngle.default)) *
-          (item.armLength ?? CUSTOM_ITEM_BOUNDS.sunPendulumArmLength.default) +
-        (item.bobRadius ?? CUSTOM_ITEM_BOUNDS.sunPendulumBobRadius.default);
-      return { x1: item.x - reach, x2: item.x + reach };
-    }
-    case 'avalanche': {
-      const tx = item.x + (item.triggerOffsetX ?? CUSTOM_ITEM_BOUNDS.avalancheTriggerOffsetX.default);
-      const rx = item.x + (item.runoutOffsetX ?? CUSTOM_ITEM_BOUNDS.avalancheRunoutOffsetX.default);
-      return { x1: Math.min(item.x, tx, rx), x2: Math.max(item.x, tx, rx) };
-    }
-    case 'snowballPatch': {
-      const rx = item.x + (item.runoutOffsetX ?? CUSTOM_ITEM_BOUNDS.snowballPatchRunoutOffsetX.default);
-      return { x1: Math.min(item.x, rx), x2: Math.max(item.x, rx) };
-    }
-    case 'starlightDome': {
-      const r = item.radius ?? CUSTOM_ITEM_BOUNDS.starlightDomeRadius.default;
-      return { x1: item.x - r, x2: item.x + r };
-    }
-    case 'sunFlare': {
-      const hw = item.halfWidth ?? CUSTOM_ITEM_BOUNDS.sunFlareHalfWidth.default;
-      return { x1: item.x - hw, x2: item.x + hw };
-    }
-    case 'rubberStamp': {
-      const hw = (item.width ?? CUSTOM_ITEM_BOUNDS.rubberStampWidth.default) * 0.5;
-      return { x1: item.x - hw, x2: item.x + hw };
-    }
-    case 'triggerPad': {
-      const hw = (item.width ?? CUSTOM_ITEM_BOUNDS.triggerPadWidth.default) * 0.5;
-      return { x1: item.x - hw, x2: item.x + hw };
-    }
-    case 'gravityZone': {
-      const hw = Math.max(0, item.width) * 0.5;
-      return { x1: item.x - hw, x2: item.x + hw };
-    }
-    case 'quipTrigger':
-      return { x1: item.x - 32, x2: item.x + 32 };
-    default:
-      return { x1: item.x, x2: item.x };
-  }
+  return getRegisteredItemSpan(item);
 }
 
 export function getMinSafeSummitX(doc: CustomLevelDoc): number {
